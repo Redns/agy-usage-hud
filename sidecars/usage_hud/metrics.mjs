@@ -11,6 +11,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { createRequire } from 'node:module'
 import { classifyTool, describeCall, sanitizeText } from './activity-engine.mjs'
+import { getMessages } from './i18n.mjs'
 
 const require = createRequire(import.meta.url)
 
@@ -20,11 +21,80 @@ const SUMMARY_TTL_MS = 1000
 const MODEL_TTL_MS = 10_000
 const ACTIVE_MS = 10 * 60_000
 
-// O Antigravity informa a janela e os grupos de tokens pelo Language Server.
-// Não há tabela local de janela: sem o host, o painel mostra os tokens e não
-// inventa um limite.
+// O Antigravity informa a janela efetiva e os grupos de tokens pelo Language
+// Server. Quando o host não expõe o limite (ex.: CSRF indisponível ou SSH
+// remoto), o painel pode usar overrides configurados pelo usuário em
+// config.json (`modelWindows`) ou uma tabela de referência claramente marcada
+// como estimada na interface.
 
-const AGENT_LABEL = { browser: 'Navegador', research: 'Pesquisa', self: 'Auxiliar' }
+const DEFAULT_MODEL_WINDOWS = [
+  [/\(\s*1m\s*\)|\b1m\b/i, 1_000_000],
+  [/\bgemini\s*(?:4|3(?:\.\d+)?|2\.5|2\.0|1\.5)\b|\borchestrator\b.*\bargon\b|\bargon\b/i, 1_000_000],
+  [/\bclaude\b/i, 200_000],
+  [/\bgpt-oss\b/i, 128_000],
+  [/\bgpt-4\.1\b/i, 1_000_000],
+  [/\bgpt-5\b/i, 400_000],
+  [/\bgpt-4o\b|\bgpt-4\b/i, 128_000],
+  [/\bo[134](?:-mini|-pro)?\b/i, 200_000],
+]
+
+function parsePositiveWindow(value) {
+  const num = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof num === 'number' && Number.isFinite(num) && num > 0 ? Math.round(num) : null
+}
+
+function normalizeModelLabel(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[()]/g, ' ')
+    .replace(/\bx[\s-]?high\b/g, 'extra high')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function resolveContextWindow(rawModel, config = {}) {
+  const raw = typeof rawModel === 'string' ? rawModel.trim() : ''
+  const baseName = splitModel(raw).name || raw
+  const normRaw = normalizeModelLabel(raw)
+  const normBase = normalizeModelLabel(baseName)
+
+  const overrides = config?.modelWindows && typeof config.modelWindows === 'object' ? config.modelWindows : null
+  if (raw && overrides) {
+    let best = null
+    let bestScore = -1
+    for (const [key, val] of Object.entries(overrides)) {
+      const win = parsePositiveWindow(val)
+      if (!win) continue
+      const normKey = normalizeModelLabel(key)
+      if (!normKey) continue
+      if (normKey === normRaw) return { window: win, source: 'config' }
+      if (normKey === normBase && bestScore < 1000 + normKey.length) {
+        best = win
+        bestScore = 1000 + normKey.length
+      } else if (
+        (normRaw.startsWith(`${normKey} `) || normBase.startsWith(`${normKey} `) || normRaw.includes(normKey)) &&
+        bestScore < normKey.length
+      ) {
+        best = win
+        bestScore = normKey.length
+      }
+    }
+    if (best !== null) return { window: best, source: 'config' }
+  }
+
+  if (raw && config?.fallbackWindows !== false) {
+    for (const [pattern, win] of DEFAULT_MODEL_WINDOWS) {
+      if (pattern.test(raw) || pattern.test(baseName)) {
+        return { window: win, source: 'estimated' }
+      }
+    }
+  }
+
+  const defaultWin = parsePositiveWindow(config?.defaultWindow)
+  if (defaultWin !== null) return { window: defaultWin, source: 'config' }
+
+  return { window: null, source: null }
+}
 
 const modelCache = new Map()
 const taskCache = new Map()
@@ -192,9 +262,11 @@ export function contextPct(tokens, window) {
 export function quotaFor(models, raw) {
   if (!raw || !Array.isArray(models)) return null
   const wanted = raw.toLowerCase()
+  const normWanted = normalizeModelLabel(raw)
   const match =
     models.find(model => typeof model.label === 'string' && model.label.toLowerCase() === wanted) ??
-    models.find(model => typeof model.label === 'string' && model.label.toLowerCase().startsWith(wanted))
+    models.find(model => typeof model.label === 'string' && model.label.toLowerCase().startsWith(wanted)) ??
+    models.find(model => typeof model.label === 'string' && normalizeModelLabel(model.label) === normWanted)
   if (!match) return null
   return {
     label: match.label,
@@ -375,7 +447,8 @@ function firstTask(file) {  if (!file) return ''
   return text
 }
 
-export function childInfo(row, parentWindow, now = Date.now()) {
+export function childInfo(row, parentWindow, now = Date.now(), locale = 'pt-BR') {
+  const msg = getMessages(locale)
   const file = transcriptPath(row.conversation_id)
   const steps = file ? parseSteps(readTail(file, 131_072)) : []
   const lastStep = steps.at(-1) ?? null
@@ -411,16 +484,16 @@ export function childInfo(row, parentWindow, now = Date.now()) {
 
   return {
     id: row.conversation_id,
-    name: role || title || AGENT_LABEL[agent] || 'Subagente',
+    name: role || title || msg.agentLabels[agent] || msg.subagentFallback,
     agent,
-    task: firstTask(file) || (running ? 'Processando tarefa' : 'Sem execução ativa'),
+    task: firstTask(file) || (running ? msg.taskProcessing : msg.taskIdle),
     detail: activeCall
-      ? describeCall(activeCall)
+      ? describeCall(activeCall, locale)
       : running
         ? background || !activeCall
-          ? 'Aguardando em segundo plano'
-          : 'Trabalhando'
-        : 'Chamada retornou',
+          ? msg.detailWaitingBg
+          : msg.detailWorking
+        : msg.detailReturned,
     kind: running ? (activeCall ? classifyTool(activeCall.name) : 'agents') : 'ended',
     status: running ? 'running' : 'idle',
     depth: row.relative_depth ?? 1,
@@ -436,15 +509,16 @@ export function childInfo(row, parentWindow, now = Date.now()) {
   }
 }
 
-export function formatReset(reset, now = Date.now()) {
+export function formatReset(reset, now = Date.now(), locale = 'pt-BR') {
   if (!(reset instanceof Date) || Number.isNaN(reset.getTime())) return null
+  const msg = getMessages(locale)
   const pad = value => String(value).padStart(2, '0')
   const clock = `${pad(reset.getHours())}:${pad(reset.getMinutes())}`
   const today = new Date(now).toDateString() === reset.toDateString()
-  if (today) return `hoje ${clock}`
+  if (today) return msg.todayAt(clock)
   const days = Math.round((reset.getTime() - now) / 86_400_000)
-  if (days < 7) return `${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][reset.getDay()]} ${clock}`
-  return `${pad(reset.getDate())}/${pad(reset.getMonth() + 1)} ${clock}`
+  if (days < 7) return `${msg.weekdays[reset.getDay()]} ${clock}`
+  return msg.dateShort(pad(reset.getDate()), pad(reset.getMonth() + 1), clock)
 }
 
 export function timeLeft(ms) {
@@ -468,28 +542,38 @@ export function compactTimeLeft(ms) {
   return `${minutes}min`
 }
 
-function quotaWindowReading(bucket, now = Date.now()) {
-  const fraction = typeof bucket?.remainingFraction === 'number' ? bucket.remainingFraction : null
+function quotaWindowReading(bucket, now = Date.now(), locale = 'pt-BR') {
+  const msg = getMessages(locale)
+  const rawFraction = typeof bucket?.remainingFraction === 'number' ? bucket.remainingFraction : null
   const reset = bucket?.resetTime ? new Date(bucket.resetTime) : null
   const validReset = reset && !Number.isNaN(reset.getTime()) ? reset : null
-  const timeLeftMs = validReset ? Math.max(0, validReset.getTime() - now) : null
+  const rawTimeLeftMs = validReset ? validReset.getTime() - now : null
+  // Quando o horário de reset da janela já passou mas o Language Server ainda
+  // devolve o snapshot anterior (só revalida ao abrir o View Usage), a janela
+  // de 5h (ou semanal) já virou e a cota restante volta para 100%.
+  const expired = rawTimeLeftMs !== null && rawTimeLeftMs <= 0
+  const fraction = rawFraction === null ? null : (expired ? 1 : rawFraction)
+  const timeLeftMs = validReset ? Math.max(0, rawTimeLeftMs) : null
   return {
     exposed: fraction !== null,
+    expired,
     remainingPct: fraction === null ? null : Math.round(fraction * 100),
     consumedPct: fraction === null ? null : Math.round((1 - fraction) * 100),
     resetsAt: validReset ? validReset.toISOString() : null,
-    resetLabel: timeLeftMs === null ? null : timeLeftMs <= 0 ? 'agora' : `em ${compactTimeLeft(timeLeftMs)}`,
+    resetLabel: timeLeftMs === null ? null : timeLeftMs <= 0 ? msg.resetNow : msg.resetIn(compactTimeLeft(timeLeftMs)),
     timeLeftMs,
     timeLeft: timeLeftMs === null ? null : timeLeft(timeLeftMs),
     days: timeLeftMs === null ? null : Math.floor(timeLeftMs / 86_400_000),
     hours: timeLeftMs === null ? null : Math.floor((timeLeftMs % 86_400_000) / 3_600_000),
+    minutes: timeLeftMs === null ? null : Math.floor((timeLeftMs % 3_600_000) / 60_000),
   }
 }
 
-function quotaWindowName(bucket) {
-  if (bucket?.window === '5h') return '5 horas'
-  if (bucket?.window === 'weekly') return 'semana'
-  return bucket?.window || bucket?.displayName || 'janela'
+function quotaWindowName(bucket, locale = 'pt-BR') {
+  const msg = getMessages(locale)
+  if (bucket?.window === '5h') return msg.window5h
+  if (bucket?.window === 'weekly') return msg.windowWeekly
+  return bucket?.window || bucket?.displayName || msg.windowFallback
 }
 
 function quotaModelMatches(displayName, model) {
@@ -523,16 +607,16 @@ function quotaFamilyGroup(groups, model) {
   if (/gemini|argon|orchestrator/.test(model)) {
     const group = groups.find(item => /gemini models/.test(String(item.displayName || '').toLowerCase())) ?? null
     if (!group) return null
-    return /argon|orchestrator/.test(model) || quotaModelInGroup(model, group) ? group : null
+    return /argon|orchestrator|gemini\s*4\s*neon/.test(model) || quotaModelInGroup(model, group) ? group : null
   }
   return null
 }
 
-function quotaDetailRow(bucket, name, now) {
+function quotaDetailRow(bucket, name, now, locale = 'pt-BR') {
   if (bucket?.disabled === true) {
     return { name, notApplicable: true, remainingPct: null, resetLabel: null }
   }
-  const reading = quotaWindowReading(bucket, now)
+  const reading = quotaWindowReading(bucket, now, locale)
   return {
     name,
     remainingPct: reading.remainingPct,
@@ -540,11 +624,31 @@ function quotaDetailRow(bucket, name, now) {
   }
 }
 
+function quotaRingReading(bucket, now = Date.now(), locale = 'pt-BR') {
+  if (!bucket) return null
+  if (bucket.disabled === true) {
+    return {
+      exposed: false,
+      disabled: true,
+      remainingPct: null,
+      consumedPct: null,
+      resetsAt: null,
+      resetLabel: null,
+      timeLeftMs: null,
+      timeLeft: null,
+      days: null,
+      hours: null,
+    }
+  }
+  return { ...quotaWindowReading(bucket, now, locale), disabled: false }
+}
+
 // A cota real do host vem de RetrieveUserQuotaSummary. Cada grupo traz a janela
 // de 5 horas e a semanal; o painel usa a janela principal do modelo ativo e
 // deixa as demais no detalhe. Sem grupo correspondente, devolve null para o
 // chamador cair na cota antiga de clientModelConfigs.
-export function quotaSummaryReading(summary, rawModel, now = Date.now()) {
+export function quotaSummaryReading(summary, rawModel, now = Date.now(), locale = 'pt-BR') {
+  const msg = getMessages(locale)
   const groups = Array.isArray(summary?.groups) ? summary.groups.filter(group => Array.isArray(group?.buckets)) : []
   if (!rawModel || groups.length === 0) return null
   const model = String(rawModel).toLowerCase()
@@ -552,45 +656,51 @@ export function quotaSummaryReading(summary, rawModel, now = Date.now()) {
   const ownGroups = groups.filter(group => group !== family && quotaModelMatches(group.displayName, model))
   const familyBuckets = family?.buckets ?? []
 
-  const fiveHour = familyBuckets.find(bucket => bucket.window === '5h') ?? null
-  const weekly = familyBuckets.find(bucket => bucket.window === 'weekly') ?? null
+  let fiveHour = familyBuckets.find(bucket => bucket.window === '5h') ?? null
+  let weekly = familyBuckets.find(bucket => bucket.window === 'weekly') ?? null
   let primaryBucket = fiveHour && fiveHour.disabled !== true ? fiveHour : weekly
   let primaryGroup = family
 
   if (!primaryBucket) {
     for (const group of ownGroups) {
-      const bucket = group.buckets.find(item => item.window === 'weekly') ?? group.buckets[0]
+      const ownFiveHour = group.buckets.find(item => item.window === '5h') ?? null
+      const ownWeekly = group.buckets.find(item => item.window === 'weekly') ?? null
+      const bucket = (ownFiveHour && ownFiveHour.disabled !== true ? ownFiveHour : ownWeekly) ?? group.buckets[0]
       if (bucket) {
         primaryBucket = bucket
         primaryGroup = group
+        if (!fiveHour && ownFiveHour) fiveHour = ownFiveHour
+        if (!weekly && ownWeekly) weekly = ownWeekly
         break
       }
     }
   }
   if (!primaryBucket) return null
 
-  const primary = quotaWindowReading(primaryBucket, now)
+  const primary = quotaWindowReading(primaryBucket, now, locale)
+  const fiveHourReading = quotaRingReading(fiveHour, now, locale)
+  const weeklyReading = quotaRingReading(weekly, now, locale)
   const detail = []
   if (primaryBucket === fiveHour) {
-    if (weekly) detail.push(quotaDetailRow(weekly, 'Semana', now))
+    if (weekly) detail.push(quotaDetailRow(weekly, msg.detailWeekly, now, locale))
   } else if (fiveHour) {
-    detail.push(quotaDetailRow(fiveHour, '5 horas', now))
+    detail.push(quotaDetailRow(fiveHour, msg.detail5h, now, locale))
   }
 
   for (const group of ownGroups) {
     for (const bucket of group.buckets) {
       if (bucket === primaryBucket) continue
       if (bucket === weekly) continue
-      detail.push(quotaDetailRow(bucket, `${group.displayName} · própria`, now))
+      detail.push(quotaDetailRow(bucket, msg.detailOwn(group.displayName), now, locale))
     }
   }
 
   const groupName = primaryGroup?.displayName ?? family?.displayName ?? null
   let note = null
   if (primaryBucket === fiveHour) {
-    note = 'A janela principal é a de 5 horas.'
+    note = msg.notePrimary5h
   } else if (fiveHour?.disabled === true) {
-    note = 'Cota semanal esgotada; a janela de 5 horas não se aplica.'
+    note = msg.noteWeeklyExhausted
   }
 
   return {
@@ -598,7 +708,8 @@ export function quotaSummaryReading(summary, rawModel, now = Date.now()) {
     modelLabel: rawModel,
     group: groupName,
     source: 'language-server',
-    window: quotaWindowName(primaryBucket),
+    window: quotaWindowName(primaryBucket, locale),
+    windowKey: primaryBucket.window || null,
     remainingPct: primary.remainingPct,
     consumedPct: primary.consumedPct,
     resetsAt: primary.resetsAt,
@@ -607,12 +718,14 @@ export function quotaSummaryReading(summary, rawModel, now = Date.now()) {
     timeLeft: primary.timeLeft,
     days: primaryBucket.window === 'weekly' ? primary.days : null,
     hours: primaryBucket.window === 'weekly' ? primary.hours : null,
+    fiveHour: fiveHourReading,
+    weekly: weeklyReading,
     detail,
     note,
   }
 }
 
-export function quotaReading(quota, now = Date.now()) {
+export function quotaReading(quota, now = Date.now(), locale = 'pt-BR') {
   if (!quota) {
     return {
       exposed: false,
@@ -624,6 +737,9 @@ export function quotaReading(quota, now = Date.now()) {
       timeLeftMs: null,
       timeLeft: null,
       window: null,
+      windowKey: null,
+      fiveHour: null,
+      weekly: null,
       detail: [],
       note: null,
     }
@@ -631,16 +747,38 @@ export function quotaReading(quota, now = Date.now()) {
   const reset = quota.resetTime ? new Date(quota.resetTime) : null
   const validReset = reset && !Number.isNaN(reset.getTime()) ? reset : null
   const hasFraction = typeof quota.remainingFraction === 'number'
+  const rawTimeLeftMs = validReset ? validReset.getTime() - now : null
+  const expired = rawTimeLeftMs !== null && rawTimeLeftMs <= 0
+  const effectiveFraction = hasFraction ? (expired ? 1 : quota.remainingFraction) : null
+  const timeLeftMs = validReset ? Math.max(0, rawTimeLeftMs) : null
+  const is5h = timeLeftMs !== null && timeLeftMs <= 6 * 3_600_000
+  const singleReading = {
+    exposed: hasFraction,
+    disabled: false,
+    expired,
+    consumedPct: hasFraction ? Math.round((1 - effectiveFraction) * 100) : null,
+    remainingPct: hasFraction ? Math.round(effectiveFraction * 100) : null,
+    resetsAt: validReset ? validReset.toISOString() : null,
+    resetLabel: validReset ? formatReset(validReset, now, locale) : null,
+    timeLeftMs,
+    timeLeft: timeLeftMs !== null ? timeLeft(timeLeftMs) : null,
+    days: timeLeftMs !== null ? Math.floor(timeLeftMs / 86_400_000) : null,
+    hours: timeLeftMs !== null ? Math.floor((timeLeftMs % 86_400_000) / 3_600_000) : null,
+    minutes: timeLeftMs !== null ? Math.floor((timeLeftMs % 3_600_000) / 60_000) : null,
+  }
   return {
     exposed: hasFraction,
     modelLabel: quota.label,
-    consumedPct: hasFraction ? Math.round((1 - quota.remainingFraction) * 100) : null,
-    remainingPct: hasFraction ? Math.round(quota.remainingFraction * 100) : null,
-    resetsAt: validReset ? validReset.toISOString() : null,
-    resetLabel: validReset ? formatReset(validReset, now) : null,
-    timeLeftMs: validReset ? Math.max(0, validReset.getTime() - now) : null,
-    timeLeft: validReset ? timeLeft(validReset.getTime() - now) : null,
+    consumedPct: singleReading.consumedPct,
+    remainingPct: singleReading.remainingPct,
+    resetsAt: singleReading.resetsAt,
+    resetLabel: singleReading.resetLabel,
+    timeLeftMs: singleReading.timeLeftMs,
+    timeLeft: singleReading.timeLeft,
     window: null,
+    windowKey: is5h ? '5h' : 'weekly',
+    fiveHour: is5h ? singleReading : null,
+    weekly: is5h ? null : singleReading,
     detail: [],
     note: null,
   }

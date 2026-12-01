@@ -333,6 +333,7 @@ p, h1, h2, dl, dd { margin: 0; }
 .time-value { display: flex; align-items: baseline; gap: 6px; font-size: 28px; line-height: 1.2; font-weight: 400; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .time-unit { font-size: 16px; color: var(--hud-text-muted); margin-left: 1px; letter-spacing: 0; }
 .time-value .seconds { font-size: 13px; color: var(--hud-text-muted); letter-spacing: 0; }
+.quota-rings { display: flex; align-items: center; gap: 10px; }
 .window-usage { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .usage-ring { position: relative; width: 48px; height: 48px; }
 .usage-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 3.5; }
@@ -340,16 +341,20 @@ p, h1, h2, dl, dd { margin: 0; }
 .usage-progress { stroke: var(--hud-usage-color, var(--hud-accent)); stroke-linecap: round; transition: stroke 0.25s, stroke-dasharray 0.25s; }
 .usage-ring > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .usage-percent-symbol { font-size: 9.5px; margin-left: 1px; color: var(--hud-text-muted); }
-.usage-caption { font-size: 11.5px; color: var(--hud-text-muted); }
+.usage-caption { font-size: 11.5px; color: var(--hud-text-muted); white-space: nowrap; }
 
-.context-value { display: flex; align-items: baseline; gap: 6px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.context-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.context-value { display: flex; align-items: baseline; gap: 6px; line-height: 1.2; font-variant-numeric: tabular-nums; min-width: 0; }
 .context-number { font-size: 28px; font-weight: 400; letter-spacing: -0.5px; }
 .context-divider, .context-max-label { font-size: 16px; color: var(--hud-text-muted); }
+.context-pct-main { font-size: 20px; font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--hud-fg); flex: none; }
 .context-track { display: flex; gap: 2px; height: 6px; margin-top: 10px; border-radius: 9999px; overflow: hidden; background: var(--hud-track); }
 .context-track > span { display: block; height: 100%; min-width: 2px; background: var(--seg-color, var(--hud-accent)); transition: width 0.3s ease; }
 .context-track > span:first-child { border-radius: 9999px 0 0 9999px; }
 
-.context-detail { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--hud-border); }
+.context-panel { cursor: pointer; }
+.context-panel:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
+.context-detail { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--hud-border); cursor: default; }
 .context-groups { list-style: none; margin: 0; padding: 0; }
 .context-groups li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 38px; align-items: center; gap: 8px; min-height: 28px; font-size: 12.5px; }
 .context-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--seg-color, var(--hud-text-muted)); }
@@ -472,63 +477,50 @@ p, h1, h2, dl, dd { margin: 0; }
         <section aria-labelledby="time-title" class="card metric-panel time-panel">
           <div class="card-head">
             <h2 id="time-title"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>Uso do modelo</h2>
-            <button type="button" class="icon-btn quota-toggle" id="quota-toggle" aria-expanded="false" aria-controls="quota-detail" aria-label="Ver detalhes da cota" title="Ver detalhes da cota">
-              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </button>
           </div>
           <div class="metric-body">
             <div class="time-grid">
               <div>
-                <p class="metric-caption" id="time-caption">Tempo até renovar</p>
                 <div aria-label="Tempo restante" class="time-value" id="time-display">
                   <span id="time-h">--<span class="time-unit">h</span></span>
                   <span id="time-m">--<span class="time-unit">m</span></span>
                   <span class="seconds" id="time-s">--<span>s</span></span>
                 </div>
               </div>
-              <div class="window-usage" data-consumed-percent="">
-                <div aria-label="Consumo da cota do modelo" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" aria-valuetext="Percentual não exposto" class="usage-ring" role="progressbar">
-                  <svg aria-hidden="true" viewBox="0 0 44 44">
-                    <circle class="usage-track" cx="22" cy="22" r="19"></circle>
-                    <circle class="usage-progress" cx="22" cy="22" pathlength="100" r="19" stroke-dasharray="0 100"></circle>
-                  </svg>
-                  <span><span id="usage-value">—</span><span class="usage-percent-symbol" hidden>%</span></span>
+              <div class="quota-rings">
+                <div class="window-usage" id="usage-5h-box" data-window="5h" data-consumed-percent="" data-remaining-percent="" data-tier="">
+                  <div aria-label="Cota restante de 5 horas" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" aria-valuetext="Percentual não exposto" class="usage-ring" id="usage-ring-5h" role="progressbar">
+                    <svg aria-hidden="true" viewBox="0 0 44 44">
+                      <circle class="usage-track" cx="22" cy="22" r="19"></circle>
+                      <circle class="usage-progress" cx="22" cy="22" pathlength="100" r="19" stroke-dasharray="0 100"></circle>
+                    </svg>
+                    <span><span id="usage-value-5h">—</span><span class="usage-percent-symbol" id="usage-pct-5h" hidden>%</span></span>
+                  </div>
                 </div>
-                <span class="usage-caption" id="usage-caption">sem dados</span>
               </div>
             </div>
             <div class="card-foot">
               <span class="usage-remaining">o host não informa</span>
               <strong id="reset-time-label">Sem renovação exposta</strong>
             </div>
-
-            <div id="quota-detail" class="context-detail" hidden>
-              <ul id="quota-groups" class="context-groups" aria-label="Outras janelas de cota do modelo"></ul>
-              <p id="quota-note" class="context-note"></p>
-            </div>
           </div>
         </section>
   
-        <section aria-labelledby="context-title" class="card metric-panel context-panel">
+        <section aria-labelledby="context-title" class="card metric-panel context-panel" id="context-card" role="button" tabindex="0" aria-expanded="false" aria-controls="context-detail" title="Ver detalhes do contexto">
           <div class="card-head">
             <h2 id="context-title"><svg class="icon" aria-hidden="true"><use href="#i-context"/></svg>Contexto</h2>
-            <button type="button" class="icon-btn context-toggle" id="context-toggle" aria-expanded="false" aria-controls="context-detail" aria-label="Ver detalhes do contexto" title="Ver detalhes do contexto">
-              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </button>
           </div>
           <div class="metric-body">
-            <p class="metric-caption">Capacidade utilizada</p>
-            <div class="context-value">
-              <span class="context-number" id="context-num">–</span>
-              <span class="context-divider">/</span>
-              <span class="context-max-label" id="context-max-label">—</span>
+            <div class="context-row">
+              <div class="context-value">
+                <span class="context-number" id="context-num">–</span>
+                <span class="context-divider">/</span>
+                <span class="context-max-label" id="context-max-label">—</span>
+              </div>
+              <span class="context-pct-main" id="context-pct-main">—</span>
             </div>
             <div aria-label="Capacidade de contexto utilizada" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="context-track" role="progressbar" id="context-stack"></div>
-            <div class="card-foot">
-              <span id="context-footer-tokens">Sem leitura do transcript</span>
-              <strong id="context-free-label"></strong>
-            </div>
-  
+
             <div id="context-detail" class="context-detail" hidden>
               <ul id="context-groups" class="context-groups" aria-label="Grupos de consumo do contexto"></ul>
               <p id="context-source-note" class="context-note"></p>
@@ -951,6 +943,15 @@ p, h1, h2, dl, dd { margin: 0; }
       document.querySelector('#time-display').setAttribute('aria-label', `Tempo restante: ${days} dias e ${hours || 0} horas`);
     }
 
+    // Cor conforme a cota restante: vermelho (≤ 15%), amarelo (≤ 40%), azul (≤ 70%) e verde (> 70%).
+    function quotaTierByRemaining(remainingPct) {
+      if (typeof remainingPct !== 'number' || !Number.isFinite(remainingPct)) return { tier: 'blue', color: 'var(--hud-accent)' };
+      if (remainingPct <= 15) return { tier: 'red', color: 'var(--hud-error)' };
+      if (remainingPct <= 40) return { tier: 'yellow', color: 'var(--hud-warning)' };
+      if (remainingPct <= 70) return { tier: 'blue', color: 'var(--hud-accent)' };
+      return { tier: 'green', color: 'var(--hud-success)' };
+    }
+
     // Detalhe da cota: mesma lista do detalhe do Contexto (ponto, nome, valor, %).
     function renderQuotaDetail(quota) {
       const rows = Array.isArray(quota.detail) ? quota.detail : [];
@@ -961,8 +962,7 @@ p, h1, h2, dl, dd { margin: 0; }
         const dot = document.createElement('span');
         dot.className = row.notApplicable ? 'context-dot is-free' : 'context-dot';
         if (!row.notApplicable) {
-          const used = 100 - row.remainingPct;
-          dot.style.setProperty('--seg-color', used >= 95 ? 'var(--hud-error)' : used >= 80 ? 'var(--hud-warning)' : 'var(--hud-accent)');
+          dot.style.setProperty('--seg-color', quotaTierByRemaining(row.remainingPct).color);
         }
         const name = document.createElement('span');
         name.className = 'context-name';
@@ -982,44 +982,62 @@ p, h1, h2, dl, dd { margin: 0; }
       document.getElementById('quota-note').textContent = quota.note || '';
     }
 
-    // O anel usa o accent do tema; só esquenta perto do fim da cota.
-    function renderUsage(rawValue) {
-      if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) return;
-      const val = Math.round(Math.max(0, Math.min(100, rawValue)));
-      const available = Math.max(0, 100 - val);
-      const usage = document.querySelector('.window-usage');
-      usage.style.setProperty('--hud-usage-color', val >= 95 ? 'var(--hud-error)' : val >= 80 ? 'var(--hud-warning)' : 'var(--hud-accent)');
-      usage.dataset.consumedPercent = String(val);
-
-      const arc = usage.querySelector('.usage-progress');
-      arc.setAttribute('stroke-dasharray', `${val} 100`);
-      arc.style.opacity = val === 0 ? '0' : '1';
-
-      const ring = usage.querySelector('.usage-ring');
-      ring.setAttribute('aria-valuenow', String(val));
-      ring.setAttribute('aria-valuetext', `${val}% consumido; ${available}% disponível`);
-      document.querySelector('#usage-value').textContent = String(val);
-      document.querySelector('.usage-percent-symbol').hidden = false;
-      document.querySelector('#usage-caption').textContent = 'consumido';
-      document.querySelector('.usage-remaining').textContent = available === 0 ? '0% disponível · esgotada' : `${available}% disponível`;
+    function applyRingState(boxEl, ringEl, valueEl, pctEl, bucket, labelCaption) {
+      if (!boxEl || !ringEl || !valueEl || !pctEl) return;
+      const arc = boxEl.querySelector('.usage-progress');
+      if (bucket && !bucket.notApplicable && !bucket.disabled && (typeof bucket.consumedPct === 'number' || typeof bucket.remainingPct === 'number')) {
+        const rawRemaining = typeof bucket.remainingPct === 'number' ? bucket.remainingPct : 100 - bucket.consumedPct;
+        const available = Math.round(Math.max(0, Math.min(100, rawRemaining)));
+        const val = typeof bucket.consumedPct === 'number' ? Math.round(Math.max(0, Math.min(100, bucket.consumedPct))) : Math.max(0, 100 - available);
+        const { tier, color } = quotaTierByRemaining(available);
+        boxEl.style.setProperty('--hud-usage-color', color);
+        boxEl.dataset.consumedPercent = String(val);
+        boxEl.dataset.remainingPercent = String(available);
+        boxEl.dataset.tier = tier;
+        arc.setAttribute('stroke-dasharray', `${available} 100`);
+        arc.style.opacity = available === 0 ? '0' : '1';
+        ringEl.setAttribute('aria-valuenow', String(available));
+        ringEl.setAttribute('aria-valuetext', `${labelCaption}: ${val}% consumido; ${available}% disponível`);
+        valueEl.textContent = String(available);
+        pctEl.hidden = false;
+      } else {
+        boxEl.style.removeProperty('--hud-usage-color');
+        boxEl.dataset.consumedPercent = '';
+        boxEl.dataset.remainingPercent = '';
+        boxEl.dataset.tier = '';
+        arc.setAttribute('stroke-dasharray', '0 100');
+        arc.style.opacity = '0';
+        ringEl.setAttribute('aria-valuenow', '0');
+        ringEl.setAttribute('aria-valuetext', 'Percentual não exposto para este modelo');
+        valueEl.textContent = '—';
+        pctEl.hidden = true;
+      }
     }
 
-    // Sem remainingFraction o host não informa percentual. Mostrar zero seria
-    // mentir; o anel fica vazio e o texto diz que o dado não foi exposto.
-    function renderNoUsage() {
-      const usage = document.querySelector('.window-usage');
-      usage.style.removeProperty('--hud-usage-color');
-      usage.dataset.consumedPercent = '';
-      const arc = usage.querySelector('.usage-progress');
-      arc.setAttribute('stroke-dasharray', '0 100');
-      arc.style.opacity = '0';
-      const ring = usage.querySelector('.usage-ring');
-      ring.setAttribute('aria-valuenow', '0');
-      ring.setAttribute('aria-valuetext', 'Percentual não exposto para este modelo');
-      document.querySelector('#usage-value').textContent = '—';
-      document.querySelector('.usage-percent-symbol').hidden = true;
-      document.querySelector('#usage-caption').textContent = 'sem percentual';
-      document.querySelector('.usage-remaining').textContent = 'o host não informa';
+    function renderQuotaRings(quota) {
+      const rows = Array.isArray(quota.detail) ? quota.detail : [];
+      const is5hPrimary = /5/.test(String(quota.window || ''));
+      const primaryBucket = quota.exposed ? { exposed: true, consumedPct: quota.consumedPct, remainingPct: quota.remainingPct } : null;
+      const fiveHour = is5hPrimary ? primaryBucket : (() => {
+        const d5 = rows.find(r => /5/.test(String(r.name || '')));
+        if (!d5) return null;
+        return d5.notApplicable ? { exposed: false, disabled: true } : { exposed: true, remainingPct: d5.remainingPct, consumedPct: 100 - d5.remainingPct };
+      })();
+      const weekly = !is5hPrimary ? primaryBucket : (() => {
+        const dw = rows.find(r => /seman/i.test(String(r.name || ''))) || rows[0];
+        if (!dw) return null;
+        return dw.notApplicable ? { exposed: false, disabled: true } : { exposed: true, remainingPct: dw.remainingPct, consumedPct: 100 - dw.remainingPct, resetLabel: dw.resetLabel };
+      })();
+      applyRingState(document.getElementById('usage-5h-box'), document.getElementById('usage-ring-5h'), document.getElementById('usage-value-5h'), document.getElementById('usage-pct-5h'), fiveHour || primaryBucket, 'Cota 5h');
+      const foot = weekly || primaryBucket;
+      if (foot && typeof foot.remainingPct === 'number') {
+        document.querySelector('.usage-remaining').textContent = foot.remainingPct === 0 ? 'Semanal 0% · esgotada' : `Semanal ${foot.remainingPct}% disponível`;
+      } else {
+        document.querySelector('.usage-remaining').textContent = 'o host não informa';
+      }
+      if (weekly?.resetLabel) {
+        document.getElementById('reset-time-label').textContent = `Renova semanal ${weekly.resetLabel}`;
+      }
     }
 
     let lastRenderedKind = '';
@@ -1236,11 +1254,11 @@ p, h1, h2, dl, dd { margin: 0; }
 
     function applyContextVisibility() {
       const detail = document.getElementById('context-detail');
-      const toggle = document.getElementById('context-toggle');
+      const card = document.getElementById('context-card');
       const mcpList = document.getElementById('mcp-list');
       const mcpToggle = document.getElementById('mcp-toggle');
       detail.hidden = !contextOpen;
-      toggle.setAttribute('aria-expanded', String(contextOpen));
+      if (card) card.setAttribute('aria-expanded', String(contextOpen));
       mcpList.hidden = !mcpOpen;
       mcpToggle.setAttribute('aria-expanded', String(mcpOpen));
     }
@@ -1270,17 +1288,14 @@ p, h1, h2, dl, dd { margin: 0; }
 
       // Cota do modelo
       const quota = data.quota || {};
-      document.querySelector('#time-display').setAttribute('aria-label', 'Tempo restante');
-      document.getElementById('time-caption').textContent = quota.window ? `Tempo até renovar · ${quota.window}` : 'Tempo até renovar';
+      document.querySelector('#time-display').setAttribute('aria-label', quota.window ? `Tempo até renovar · ${quota.window}` : 'Tempo restante');
       if (typeof quota.timeLeftMs === 'number') startCountdown(quota.timeLeftMs);
       else if (typeof quota.days === 'number') renderDaysLeft(quota.days, quota.hours);
       else stopCountdown();
-      renderQuotaDetail(quota);
       document.getElementById('reset-time-label').textContent = quota.resetLabel
         ? `Renova ${quota.resetLabel}`
         : 'Sem renovação exposta';
-      if (quota.exposed && typeof quota.consumedPct === 'number') renderUsage(quota.consumedPct);
-      else renderNoUsage();
+      renderQuotaRings(quota);
 
       // Contexto
       const ctx = data.context || {};
@@ -1293,14 +1308,8 @@ p, h1, h2, dl, dd { margin: 0; }
       document.getElementById('context-max-label').title = max === null
         ? 'O Language Server não informou o limite desta sessão'
         : 'Limite informado pelo Language Server do Antigravity';
-      document.getElementById('context-footer-tokens').textContent = tokens === null
-        ? 'Sem leitura do transcript'
-        : max === null
-          ? `${formatNumber(tokens)} tokens no prompt · limite não exposto`
-          : `${formatNumber(tokens)} de ${formatNumber(max)} tokens`;
-      document.getElementById('context-free-label').textContent = max !== null && typeof ctx.free === 'number'
-        ? `${pct}% · ${formatNumber(ctx.free)} livres`
-        : '';
+      const pctMain = document.getElementById('context-pct-main');
+      if (pctMain) pctMain.textContent = max !== null && typeof ctx.pct === 'number' ? `${pct}%` : '—';
       renderContext(ctx, data.mcp);
     }
 
@@ -1411,7 +1420,9 @@ p, h1, h2, dl, dd { margin: 0; }
         else if (event.target.closest('.agent-stop-cancel')) cancelStop();
       });
 
-      document.getElementById('context-toggle').addEventListener('click', () => {
+      const contextCard = document.getElementById('context-card');
+      contextCard?.addEventListener('click', event => {
+        if (event.target.closest('#context-detail')) return;
         contextOpen = !contextOpen;
         try { localStorage.setItem('agy-hud-context-open', contextOpen ? '1' : '0'); } catch {}
         applyContextVisibility();
@@ -1529,15 +1540,6 @@ p, h1, h2, dl, dd { margin: 0; }
       document.querySelectorAll('[data-case]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
       renderTelemetry(pvStats());
     }));
-    document.getElementById('quota-toggle').addEventListener('click', () => {
-      const toggle = document.getElementById('quota-toggle');
-      const open = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(open));
-      document.getElementById('quota-detail').hidden = !open;
-      const label = open ? 'Ocultar detalhes da cota' : 'Ver detalhes da cota';
-      toggle.setAttribute('aria-label', label);
-      toggle.title = label;
-    });
     document.getElementById('sparky-grid').addEventListener('click', event => {
       const card = event.target.closest('.sparky-card');
       if (card) showKind(card.dataset.kind);
@@ -1553,7 +1555,7 @@ p, h1, h2, dl, dd { margin: 0; }
       clearInterval(ready);
       renderGallery();
       document.querySelector('.sparky-card[data-kind="agents"]').setAttribute('aria-current', 'true');
-      if (!contextOpen) document.getElementById('context-toggle').click();
+      if (!contextOpen) document.getElementById('context-card')?.click();
       if (!mcpOpen) document.getElementById('mcp-toggle').click();
       document.querySelector('.mcp-server').open = true;
     }, 50);

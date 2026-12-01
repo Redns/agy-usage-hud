@@ -55,7 +55,7 @@ let activity = { kind: 'agents', label: 'Coordenando subagentes', detail: '1 de 
       if (url.pathname === '/_sidecar/get-conversation-metadata') return json({ metadata: {} });
       return route.fulfill({ status: 204 });
     });
-    await page.goto('http://hud.test/ui.html?conversationId=preview-session');
+    await page.goto('http://hud.test/ui.html?conversationId=preview-session&lang=pt-BR');
     await page.locator('#agent-list li').waitFor();
     await page.evaluate(() => document.fonts.ready);
 
@@ -78,56 +78,83 @@ let activity = { kind: 'agents', label: 'Coordenando subagentes', detail: '1 de 
     assert.equal(await page.locator('.agent-copy > span').textContent(), agent.task);
     assert.equal(await page.locator('.agent-copy > strong > b').textContent(), agent.name);
     assert.equal(await page.locator('#session-title').textContent(), stats.title);
-    assert.equal(await page.locator('.usage-ring').getAttribute('aria-valuenow'), String(stats.quota.consumedPct));
+    assert.equal(await page.locator('#usage-ring-5h').getAttribute('aria-valuenow'), String(stats.quota.remainingPct));
+    assert.equal(await page.locator('#usage-value-5h').textContent(), String(stats.quota.remainingPct));
+    assert.equal(await page.locator('#usage-weekly-box').count(), 0, 'Anel semanal foi removido');
+    assert.equal(await page.locator('#usage-caption-5h').count(), 0, 'Texto abaixo do anel foi removido');
+    assert.equal(await page.locator('#usage-5h-box').getAttribute('data-tier'), 'green', '81% restante (> 70%) deve ser verde');
     assert.equal(await page.locator('.context-track').getAttribute('aria-valuenow'), String(stats.context.pct));
+    assert.equal(await page.locator('#context-pct-main').textContent(), `${stats.context.pct}%`);
+    assert.equal(await page.locator('#context-footer-tokens').count(), 0, 'Rodapé antigo do contexto foi removido');
 
-    // Cota nova: 5h como principal e semana recolhida no detalhe.
+    // Cota nova: apenas o anel 5h à direita; rodapé exibe cota semanal restante e contagem "xd xh xm".
     const quota5h = {
       exposed: true,
       window: '5 horas',
+      windowKey: '5h',
       consumedPct: 8,
       remainingPct: 92,
       resetLabel: 'em 3h30',
       timeLeftMs: 12_600_000,
-      detail: [{ name: 'Semana', remainingPct: 82, resetLabel: 'em 4d14h' }],
+      fiveHour: { exposed: true, consumedPct: 8, remainingPct: 92, resetLabel: 'em 3h30', timeLeftMs: 12_600_000 },
+      weekly: { exposed: true, consumedPct: 45, remainingPct: 55, resetLabel: 'em 4d14h', timeLeftMs: (4 * 86_400 + 14 * 3_600 + 25 * 60) * 1000 },
+      detail: [{ name: 'Semana', remainingPct: 55, resetLabel: 'em 4d14h' }],
       note: 'A janela principal é a de 5 horas.',
     };
     await page.evaluate(([base, q]) => renderTelemetry({ ...base, quota: q }), [stats, quota5h]);
-    assert.equal(await page.locator('#time-caption').textContent(), 'Tempo até renovar · 5 horas');
-    assert.equal(await page.locator('#quota-toggle').isVisible(), true);
-    assert.equal(await page.locator('#quota-detail').isVisible(), false);
-    await page.locator('#quota-toggle').click();
-    assert.equal(await page.locator('#quota-detail').isVisible(), true);
-    assert.equal(await page.locator('#quota-groups li').count(), 1);
-    assert.equal(await page.locator('#quota-groups li .context-name').textContent(), 'Semana');
-    assert.equal(await page.locator('#quota-groups li .context-pct').textContent(), '82%');
-    assert.equal(await page.locator('#quota-note').textContent(), quota5h.note);
+    assert.equal(await page.locator('#time-caption').count(), 0, 'Legenda redundante de tempo foi removida');
+    assert.equal(await page.locator('#context-caption').count(), 0, 'Legenda redundante de contexto foi removida');
+    assert.equal(await page.locator('#usage-value-5h').textContent(), '92');
+    assert.equal(await page.locator('#usage-5h-box').getAttribute('data-tier'), 'green', '92% restante = verde');
+    assert.equal(await page.locator('.usage-remaining').textContent(), 'Semanal 55% disponível');
+    assert.equal(await page.locator('#reset-time-label').textContent(), 'Renova semanal em 4d 14h 25m');
+    assert.equal(await page.locator('#quota-toggle').count(), 0, 'Botão de expandir cota foi removido');
+    assert.equal(await page.locator('#quota-detail').count(), 0, 'Detalhe expansível de cota foi removido');
+    assert.equal(await page.locator('#context-toggle').count(), 0, 'Botão de expandir contexto foi removido');
 
-    // Semanal como principal: dias/horas sem segundos e 5h "Não se aplica".
+    // Faixa amarela no anel de 5h (27% restante) e semanal no rodapé.
+    const quotaYellowAndRed = {
+      exposed: true,
+      window: '5 horas',
+      windowKey: '5h',
+      consumedPct: 73,
+      remainingPct: 27,
+      resetLabel: 'em 2h30',
+      timeLeftMs: 9_000_000,
+      fiveHour: { exposed: true, consumedPct: 73, remainingPct: 27, resetLabel: 'em 2h30' },
+      weekly: { exposed: true, consumedPct: 90, remainingPct: 10, resetLabel: 'em 1d12h', timeLeftMs: (86_400 + 12 * 3_600 + 5 * 60) * 1000 },
+      detail: [{ name: 'Semana', remainingPct: 10, resetLabel: 'em 1d12h' }],
+    };
+    await page.evaluate(([base, q]) => renderTelemetry({ ...base, quota: q }), [stats, quotaYellowAndRed]);
+    assert.equal(await page.locator('#usage-value-5h').textContent(), '27');
+    assert.equal(await page.locator('#usage-5h-box').getAttribute('data-tier'), 'yellow', '27% restante (16-40%) = amarelo');
+    assert.equal(await page.locator('.usage-remaining').textContent(), 'Semanal 10% disponível');
+
     const quotaWeekly = {
       exposed: true,
       window: 'semana',
+      windowKey: 'weekly',
       consumedPct: 100,
       remainingPct: 0,
       resetLabel: 'em 3d15h',
       days: 3,
       hours: 15,
+      fiveHour: { exposed: false, disabled: true, consumedPct: null, remainingPct: null },
+      weekly: { exposed: true, consumedPct: 100, remainingPct: 0, resetLabel: 'em 3d15h', timeLeftMs: (3 * 86_400 + 15 * 3_600) * 1000 },
       detail: [{ name: '5 horas', notApplicable: true }],
       note: 'Cota semanal esgotada; a janela de 5 horas não se aplica.',
     };
     await page.evaluate(([base, q]) => renderTelemetry({ ...base, quota: q }), [stats, quotaWeekly]);
     assert.equal(await page.locator('#time-h').textContent(), '03d');
     assert.equal(await page.locator('#time-m').textContent(), '15h');
-    assert.equal(await page.locator('.usage-remaining').textContent(), '0% disponível · esgotada');
-    assert.equal(await page.locator('#quota-groups li .context-tokens').textContent(), 'Não se aplica');
-    await page.locator('#quota-toggle').click();
+    assert.equal(await page.locator('#usage-value-5h').textContent(), '—');
+    assert.equal(await page.locator('.usage-remaining').textContent(), 'Semanal 0% · esgotada');
     await page.evaluate(stub => renderTelemetry(stub), stats);
 
     // Sem remainingFraction o painel não pode inventar zero.
     await page.evaluate(stub => renderTelemetry({ ...stub, quota: { exposed: false, consumedPct: null, remainingPct: null, resetLabel: 'sex 08:44', timeLeftMs: 520303493 } }), stats);
-    assert.equal(await page.locator('#usage-value').textContent(), '—');
-    assert.equal(await page.locator('.usage-percent-symbol').isVisible(), false);
-    assert.equal(await page.locator('#usage-caption').textContent(), 'sem percentual');
+    assert.equal(await page.locator('#usage-value-5h').textContent(), '—');
+    assert.equal(await page.locator('#usage-pct-5h').isVisible(), false);
     await page.evaluate(stub => renderTelemetry(stub), stats);
 
     for (const theme of ['dark', 'light']) {
@@ -139,7 +166,7 @@ let activity = { kind: 'agents', label: 'Coordenando subagentes', detail: '1 de 
         const result = await page.evaluate(() => {
           const luminance = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
           const rgb = css => css.match(/[\d.]+/g).slice(0, 3).map(Number);
-          const samples = ['#companion-state', '#companion-detail', '.metric-caption', '#time-title', '#context-max-label', '.usage-caption', '#context-free-label', '#toggle-agents', '.icon-btn', '.agent-copy > span'];
+          const samples = ['#companion-state', '#companion-detail', '#time-title', '#context-max-label', '#context-pct-main', '#reset-time-label', '#toggle-agents', '.icon-btn', '.agent-copy > span'];
           const contrasts = samples.map(selector => {
             const el = document.querySelector(selector);
             let surface = el;
@@ -194,12 +221,13 @@ let activity = { kind: 'agents', label: 'Coordenando subagentes', detail: '1 de 
     assert.equal(await page.locator('.agent-stop').isVisible(), false, 'Stop button disappears after the confirmation');
     assert.equal(await page.locator('.agent-stop-confirm').isVisible(), false);
 
-    await page.locator('#context-toggle').click();
+    await page.locator('#context-card').click();
     assert.equal(await page.locator('#context-groups li').count(), 4, 'Context detail lists three groups plus free space');
     await page.locator('#mcp-toggle').click();
     assert.equal(await page.locator('.mcp-server').count(), 1);
     assert.equal(await page.locator('.mcp-tools li').count(), 2);
-    await page.locator('#context-toggle').click();
+    await page.locator('#context-title').click();
+    assert.equal(await page.locator('#context-detail').isVisible(), false);
 
     await page.setViewportSize({ width: 320, height: 862 });
     await page.evaluate(sample => {
@@ -212,6 +240,24 @@ let activity = { kind: 'agents', label: 'Coordenando subagentes', detail: '1 de 
     activity = { kind: 'idle', label: 'À disposição', detail: 'Aguardando sua próxima mensagem', subagents: [] };
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.locator('#companion-slot .mascot').evaluate(el => [el, ...el.querySelectorAll('*')].filter(node => getComputedStyle(node).animationName !== 'none').length), 0, 'Movimento reduzido para todas as animações do Sparky');
+
+    // Language switcher: EN and ZH-CN
+    await page.locator('.lang-btn[data-lang="en"]').click();
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+    assert.equal(await page.locator('#time-title-text').textContent(), 'Model usage');
+    assert.equal(await page.locator('#context-title-text').textContent(), 'Context');
+    assert.equal(await page.locator('#activity-caption').textContent(), 'Session activity');
+
+    await page.locator('.lang-btn[data-lang="zh-CN"]').click();
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN');
+    assert.equal(await page.locator('#time-title-text').textContent(), '模型配额');
+    assert.equal(await page.locator('#context-title-text').textContent(), '上下文');
+    assert.equal(await page.locator('#activity-caption').textContent(), '会话活动');
+    await page.evaluate(([base, q]) => renderTelemetry({ ...base, quota: q }), [stats, quota5h]);
+    assert.equal(await page.locator('.usage-remaining').textContent(), '周额度剩余 55%');
+    assert.equal(await page.locator('#reset-time-label').textContent(), '4d 14h 25m 后重置周额度');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'No horizontal overflow in ZH-CN at 320px');
+
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     fs.writeFileSync(path.join(output, 'verificacao.json'), JSON.stringify({ realAntigravityPreload: true, demoData: true, stopControlPresent: true, stopEndpointCalls, matchingMetricBackgrounds: true, checks, errors, external, limits: ['Headless browser; no interaction with the active Antigravity window', 'Telemetry mocked; no claim about live provider quota accuracy', 'The visual stop button is mocked here; the real cancellation was validated against the Antigravity Language Server on 2026-11-14'] }, null, 2));

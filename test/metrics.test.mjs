@@ -13,6 +13,7 @@ import {
   quotaFor,
   quotaReading,
   quotaSummaryReading,
+  resolveContextWindow,
   splitModel,
 } from '../sidecars/usage_hud/metrics.mjs'
 
@@ -60,18 +61,27 @@ console.log('   ✓ Percentual usa o limite do host; sem limite, não inventa.')
   assert.equal(quotaFor(models, 'Claude Opus 5.5 (Medium)').remainingFraction, null)
   assert.equal(quotaFor(models, 'Gemini 9 Inexistente'), null, 'sem correspondência não pode escolher outro modelo')
   assert.equal(quotaFor(models, 'Claude Opus 5.5 (High)'), null)
+
+  // Normalização de parênteses e XHigh <-> Extra High (ex.: Gemini 4 Neon)
+  const neonModels = [
+    { label: 'Gemini 4 Neon High', quotaInfo: { remainingFraction: 0.72, resetTime: '2026-11-24T15:00:00Z' } },
+    { label: 'Gemini 4 Neon Extra High', quotaInfo: { remainingFraction: 0.64, resetTime: '2026-11-24T15:00:00Z' } },
+  ]
+  assert.equal(quotaFor(neonModels, 'Gemini 4 Neon (High)').remainingFraction, 0.72)
+  assert.equal(quotaFor(neonModels, 'Gemini 4 Neon (XHigh)').remainingFraction, 0.64)
 }
 console.log('   ✓ Cota sem fallback para outro modelo.')
 
 // 5. Sem percentual, mostra renovação e nenhum número.
 {
-  const reading = quotaReading({ label: 'Claude Opus 5.5 (Medium)', remainingFraction: null, resetTime: '2026-11-20T11:44:54Z' })
+  const now = Date.parse('2026-11-14T12:00:00Z')
+  const reading = quotaReading({ label: 'Claude Opus 5.5 (Medium)', remainingFraction: null, resetTime: '2026-11-20T11:44:54Z' }, now)
   assert.equal(reading.exposed, false)
   assert.equal(reading.consumedPct, null)
   assert.ok(reading.timeLeftMs > 0)
   assert.ok(reading.resetLabel)
 
-  const known = quotaReading({ label: 'Gemini 4 Hydrogen', remainingFraction: 0.75, resetTime: '2026-11-14T15:49:34Z' })
+  const known = quotaReading({ label: 'Gemini 4 Hydrogen', remainingFraction: 0.75, resetTime: '2026-11-14T15:49:34Z' }, now)
   assert.equal(known.exposed, true)
   assert.equal(known.consumedPct, 25)
   assert.equal(known.remainingPct, 75)
@@ -112,9 +122,14 @@ console.log('   ✓ Cota exposta e cota ausente tratadas de forma diferente.')
 
   const argon = quotaSummaryReading(summary, 'Orchestrator (Argon)', now)
   assert.equal(argon.window, '5 horas')
+  assert.equal(argon.windowKey, '5h')
   assert.equal(argon.remainingPct, 92)
   assert.equal(argon.consumedPct, 8)
   assert.equal(argon.resetLabel, 'em 3h30')
+  assert.equal(argon.fiveHour.remainingPct, 92)
+  assert.equal(argon.fiveHour.consumedPct, 8)
+  assert.equal(argon.weekly.remainingPct, 82)
+  assert.equal(argon.weekly.consumedPct, 18)
   assert.deepEqual(argon.detail.map(row => [row.name, row.remainingPct]), [
     ['Semana', 82],
     ['Gemini 4 Argon · própria', 81],
@@ -125,10 +140,43 @@ console.log('   ✓ Cota exposta e cota ausente tratadas de forma diferente.')
 
   const claude = quotaSummaryReading(summary, 'Claude Opus 5.5 (Medium)', now)
   assert.equal(claude.window, 'semana')
+  assert.equal(claude.windowKey, 'weekly')
   assert.equal(claude.remainingPct, 0)
   assert.equal(claude.resetLabel, 'em 3d15h')
+  assert.equal(claude.fiveHour.disabled, true)
+  assert.equal(claude.fiveHour.exposed, false)
+  assert.equal(claude.weekly.remainingPct, 0)
+  assert.equal(claude.weekly.consumedPct, 100)
   assert.deepEqual(claude.detail, [{ name: '5 horas', notApplicable: true, remainingPct: null, resetLabel: null }])
   assert.match(claude.note, /5 horas não se aplica/i)
+
+  const neon = quotaSummaryReading(summary, 'Gemini 4 Neon (XHigh)', now)
+  assert.equal(neon.window, '5 horas')
+  assert.equal(neon.remainingPct, 92)
+
+  // Quando o horário de reset de 5h já passou mas o host ainda devolve snapshot antigo,
+  // a leitura já restaura 100% restante imediatamente.
+  const expiredSummary = {
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        description: 'Models within this group: Gemini 4 Hydrogen',
+        buckets: [
+          { window: 'weekly', remainingFraction: 0.70, resetTime: reset(3 * 86_400_000 + 5 * 3_600_000 + 12 * 60_000) },
+          { window: '5h', remainingFraction: 0.24, resetTime: new Date(now - 5_000).toISOString() },
+        ],
+      },
+    ],
+  }
+  const rolled = quotaSummaryReading(expiredSummary, 'Gemini 4 Hydrogen', now, 'zh-CN')
+  assert.equal(rolled.remainingPct, 100)
+  assert.equal(rolled.consumedPct, 0)
+  assert.equal(rolled.fiveHour.remainingPct, 100)
+  assert.equal(rolled.fiveHour.expired, true)
+  assert.equal(rolled.weekly.remainingPct, 70)
+  assert.equal(rolled.weekly.days, 3)
+  assert.equal(rolled.weekly.hours, 5)
+  assert.equal(rolled.weekly.minutes, 12)
 
   assert.equal(quotaSummaryReading(summary, 'Gemini 9 Inexistente', now), null)
   assert.equal(quotaSummaryReading({ groups: [] }, 'Gemini 4 Hydrogen', now), null)
@@ -142,9 +190,59 @@ console.log('   ✓ Cota de 5h e semanal separadas pelo grupo do modelo ativo.')
 {
   assert.equal(parseDbTime('2026-11-14 10:55:46.2862034+00:00') > 0, true)
   assert.equal(projectOf('["file:///e%3A/Users/aliso/Documents/.Bali_Brain"]'), '.Bali_Brain')
+  assert.equal(projectOf('["file:///home/ubuntu/workspace/agy-usage-hud"]'), 'agy-usage-hud')
   assert.equal(projectOf(''), null)
 }
-console.log('   ✓ Timestamp do SQLite e nome do projeto.')
+console.log('   ✓ Timestamp do SQLite e nome do projeto (Windows e Ubuntu).')
+
+// 8. Suporte a inglês (en) e chinês simplificado (zh-CN) na leitura de cotas.
+{
+  const now = Date.parse('2026-11-16T20:00:00Z')
+  const reset = ms => new Date(now + ms).toISOString()
+  const summary = {
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        description: 'Models within this group: Gemini 4 Hydrogen',
+        buckets: [
+          { window: 'weekly', remainingFraction: 0.82, resetTime: reset(4 * 86_400_000 + 14 * 3_600_000) },
+          { window: '5h', remainingFraction: 0.92, resetTime: reset(3 * 3_600_000 + 30 * 60_000) },
+        ],
+      },
+      {
+        displayName: 'Claude and GPT models',
+        description: 'Models within this group: Claude Opus 5.5',
+        buckets: [
+          { window: 'weekly', remainingFraction: 0, resetTime: reset(3 * 86_400_000 + 15 * 3_600_000) },
+          { window: '5h', remainingFraction: 1, disabled: true, resetTime: reset(4 * 3_600_000) },
+        ],
+      },
+    ],
+  }
+
+  const enGemini = quotaSummaryReading(summary, 'Gemini 4 Hydrogen', now, 'en')
+  assert.equal(enGemini.window, '5 hours')
+  assert.equal(enGemini.resetLabel, 'in 3h30')
+  assert.equal(enGemini.detail[0].name, 'Weekly')
+  assert.match(enGemini.note, /5-hour window/i)
+
+  const zhGemini = quotaSummaryReading(summary, 'Gemini 4 Hydrogen', now, 'zh-CN')
+  assert.equal(zhGemini.window, '5 小时')
+  assert.equal(zhGemini.resetLabel, '3h30 后')
+  assert.equal(zhGemini.detail[0].name, '每周')
+  assert.match(zhGemini.note, /5 小时/)
+
+  const enClaude = quotaSummaryReading(summary, 'Claude Opus 5.5', now, 'en')
+  assert.equal(enClaude.window, 'weekly')
+  assert.equal(enClaude.detail[0].name, '5 hours')
+  assert.match(enClaude.note, /does not apply/i)
+
+  const zhClaude = quotaSummaryReading(summary, 'Claude Opus 5.5', now, 'zh-CN')
+  assert.equal(zhClaude.window, '每周')
+  assert.equal(zhClaude.detail[0].name, '5 小时')
+  assert.match(zhClaude.note, /不适用/)
+}
+console.log('   ✓ Cotas localizadas em EN e ZH-CN.')
 
 // 8. Sessão de ontem não conta como sessão de agora.
 {
@@ -170,5 +268,36 @@ console.log('   ✓ Timestamp do SQLite e nome do projeto.')
   fs.rmSync(home, { recursive: true, force: true })
 }
 console.log('   ✓ Abrir o app de novo não revive a sessão anterior.')
+
+// 9. Janela de contexto de referência e overrides em config.json
+{
+  assert.deepEqual(resolveContextWindow('Gemini 4 Neon (XHigh)'), { window: 1_000_000, source: 'estimated' })
+  assert.deepEqual(resolveContextWindow('Gemini 4 Argon (Medium)'), { window: 1_000_000, source: 'estimated' })
+  assert.deepEqual(resolveContextWindow('Claude Opus 5.5 (Medium)'), { window: 200_000, source: 'estimated' })
+  assert.deepEqual(resolveContextWindow('Claude Sonnet (1M)'), { window: 1_000_000, source: 'estimated' })
+  assert.deepEqual(resolveContextWindow('GPT-OSS 120B'), { window: 128_000, source: 'estimated' })
+  assert.deepEqual(resolveContextWindow('Unknown Custom Model'), { window: null, source: null })
+  assert.deepEqual(resolveContextWindow(null), { window: null, source: null })
+
+  // Override via config.json (`modelWindows`) tem precedência sobre estimativa embutida
+  assert.deepEqual(
+    resolveContextWindow('Gemini 4 Neon (High)', { modelWindows: { 'Gemini 4 Neon': 256_000 } }),
+    { window: 256_000, source: 'config' },
+  )
+  assert.deepEqual(
+    resolveContextWindow('Gemini 4 Neon (XHigh)', { modelWindows: { 'Gemini 4 Neon Extra High': 512_000, 'Gemini 4 Neon': 256_000 } }),
+    { window: 512_000, source: 'config' },
+  )
+  // Desativar fallback embutido mantém null sem config explícita
+  assert.deepEqual(
+    resolveContextWindow('Gemini 4 Neon (High)', { fallbackWindows: false }),
+    { window: null, source: null },
+  )
+  assert.deepEqual(
+    resolveContextWindow('Unknown Custom Model', { defaultWindow: 300_000 }),
+    { window: 300_000, source: 'config' },
+  )
+}
+console.log('   ✓ Fallback de janela de contexto por modelo e overrides validados.')
 
 console.log('\n🎉 Métricas validadas.')

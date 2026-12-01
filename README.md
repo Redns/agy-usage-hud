@@ -8,7 +8,8 @@
 <p align="center">Know how much context and quota you have left in Antigravity. An independent plugin with a side panel for token usage, the real context window, subagents and session activity, served by a <strong>local sidecar</strong>.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-validated-0F3D3A?style=flat-square" alt="Validated on Windows">
+  <img src="https://img.shields.io/badge/Windows%20%7C%20Ubuntu%20(No%20Root)-supported-0F3D3A?style=flat-square" alt="Windows and Ubuntu non-root supported">
+  <img src="https://img.shields.io/badge/UI-EN%20%7C%20%E4%B8%AD%E6%96%87%20%7C%20PT--BR-2560A3?style=flat-square" alt="English, Chinese, and Portuguese UI">
   <img src="https://img.shields.io/badge/Node.js-22%2B-161616?style=flat-square" alt="Node.js 22+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F3D3A?style=flat-square" alt="MIT license"></a>
 </p>
@@ -17,6 +18,7 @@
   <a href="#getting-started">Get started</a> &nbsp; / &nbsp;
   <a href="#demo-and-features">See features</a> &nbsp; / &nbsp;
   <a href="#documentation-and-help">Documentation</a> &nbsp; · &nbsp;
+  <a href="README.zh-CN.md">中文</a> &nbsp; · &nbsp;
   <a href="README.pt-BR.md">Português</a>
 </p>
 
@@ -30,7 +32,7 @@ The panel reads `contextWindowUsage` from the app's own Language Server and show
 
 The plugin bundles a manifest, hooks, a handoff skill and a sidecar. Antigravity manages the sidecar process; it runs an HTTP server on loopback and serves the panel page. It is a local integration with the app, with no publication in the official marketplace.
 
-The interface is in Brazilian Portuguese; this README is the English version. Version 1.4.0 was validated locally on Windows on 2026-11-16, with the quota read from the Language Server and the panel opening empty after an app restart. The integration may need adjustments when Antigravity changes its formats or interfaces.
+The interface supports **English**, **Simplified Chinese (简体中文)**, and **Brazilian Portuguese (Português)** with automatic locale detection and an in-panel `EN / 中文 / PT` switcher. Both **Windows** and **Ubuntu / Linux (non-root, no `sudo`)** deployments are supported. The integration may need adjustments when Antigravity changes its formats or interfaces.
 
 ## Demo and features
 
@@ -38,6 +40,8 @@ The interface is in Brazilian Portuguese; this README is the English version. Ve
 
 Screenshot of the interface with fictional data, in the Legacy Dark theme. It does not represent a real session or quota.
 
+- Multi-language interface (**English**, **Simplified Chinese**, and **Brazilian Portuguese**) with auto-detection and a one-click header switcher; the `handoff` skill also adapts to all three languages.
+- Non-root Ubuntu / Linux deployment (`./sync.sh` / `./scripts/deploy-ubuntu.sh`) with zero `sudo`, user-space Node.js 22+ bootstrap, and XDG Language Server log discovery.
 - Session activity with a mascot and reactions to tools.
 - Session title identical to the Antigravity sidebar, with model and project.
 - Context and the effective limit read from the Language Server, with a per-group breakdown and a colored bar.
@@ -124,19 +128,35 @@ There is no pause button. With the system's **reduce motion** preference, all Sp
 
 ## Getting started
 
-You need the Antigravity App on Windows and Node.js 22 or later on the `PATH`. The local test used Node.js 22.21.1. The runtime uses native Node modules and the SDK provided by Antigravity, with no `npm install` or extra AI API key.
+Copy or extract the source tree containing the deployment scripts, then run the commands below as the account that runs the Antigravity App. The scripts install without administrator permissions, reuse Node.js 22+ when available, and otherwise download a portable Node.js 22 build and check its SHA-256 checksum. The plugin uses native Node modules and the Antigravity SDK.
 
-Clone the project or download the package from the [latest release](https://github.com/ba-lison/agy-usage-hud/releases/latest):
+### Ubuntu / Linux (no admin / no `sudo` required)
 
-```powershell
-git clone https://github.com/ba-lison/agy-usage-hud.git
-cd agy-usage-hud
-.\sync.bat
+```bash
+bash sync.sh --lang en
 ```
 
-The script copies the plugin to `%USERPROFILE%\.gemini\config\plugins\usage-hud`. If an installation already exists, keep a copy before running it: the script overwrites the destination files.
+The plugin is installed in `~/.gemini/config/plugins/usage-hud`. Portable Node.js is installed in `~/.local/share/agy-usage-hud/node`. See the [Ubuntu deployment guide](docs/UBUNTU_DEPLOY.md).
+
+### Windows
+
+```powershell
+.\sync.bat -Lang en
+```
+
+The plugin is installed in `%USERPROFILE%\.gemini\config\plugins\usage-hud`. Portable Node.js is installed in `%LOCALAPPDATA%\agy-usage-hud\node`.
+
+| Task | Windows | Ubuntu |
+| --- | --- | --- |
+| Update with a backup | `.\sync.bat -Backup` | `bash sync.sh --backup` |
+| Check deployed Hooks and Sidecar | `.\sync.bat -Check` | `bash sync.sh --check` |
+| Install from a local Node.js archive | `.\sync.bat -NodeZip .\node-win.zip` | `bash sync.sh --node-tarball ./node-linux.tar.xz` |
+| Uninstall | `.\sync.bat -Uninstall` | `bash sync.sh --uninstall` |
+| List options | `.\sync.bat -Help` | `bash sync.sh --help` |
 
 In Antigravity, check the plugin under **Customizations > Installed** and open the **AGY - UsageHUD** panel. If the sidecar does not appear, see the activation settings in the [official sidecar documentation](https://antigravity.google/docs/sidecars); do not replace your entire configuration file.
+
+For a Remote SSH workspace, install on the machine and account running the Antigravity App. The App starts the Sidecar and displays the HUD.
 
 The panel does not open by itself when the app starts: `sidecar.json` has no auto-open field and Antigravity opens the native Overview by default. To open it with one click from a chat or artifact, use [Open UsageHUD](sidecar://usage-hud/usage_hud/ui.html); the link requires the plugin enabled and the sidecar running. The tab also appears in the **Extensions** row of the Overview.
 
@@ -160,6 +180,7 @@ The development history is preserved since 2026-10-30. The interface the plugin 
 
 | Subject | Reference |
 | --- | --- |
+| Ubuntu non-root deployment guide (EN / 中文) | [docs/UBUNTU_DEPLOY.md](docs/UBUNTU_DEPLOY.md) |
 | Installation, updates, integration and limits (PT-BR) | [docs/INTEGRACAO.md](docs/INTEGRACAO.md) |
 | Plugin manifest | [plugin.json](plugin.json) |
 | Events and hooks | [hooks.json](hooks.json) |
@@ -167,6 +188,7 @@ The development history is preserved since 2026-10-30. The interface the plugin 
 | Interactive preview with demo data | [Demo files](https://github.com/ba-lison/agy-usage-hud/tree/main/preview) — open index.html locally |
 | Gallery of the 19 Sparky reactions | [sparky/sparky.html](sparky/sparky.html) |
 | Bugs and suggestions | [Issues](https://github.com/ba-lison/agy-usage-hud/issues) |
+| Chinese version of this README | [README.zh-CN.md](README.zh-CN.md) |
 | Portuguese version of this README | [README.pt-BR.md](README.pt-BR.md) |
 
 Contributions through issues or pull requests are welcome. When reporting a problem, include the Antigravity version, the Node version, the system and the steps to reproduce. Remove personal data and credentials from shared screenshots and logs.

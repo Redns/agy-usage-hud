@@ -1,8 +1,11 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createActivityModel } from './activity-engine.mjs'
+import { getActivityTexts, getMessages, normalizeLocale } from './i18n.mjs'
+import { createScheduledChat } from './scheduled-chat.mjs'
 import {
   childInfo,
   childrenOf,
@@ -18,6 +21,7 @@ import {
   quotaReading,
   quotaSummaryReading,
   readTail,
+  resolveContextWindow,
   splitModel,
   summaryFor,
   transcriptPath,
@@ -36,6 +40,56 @@ const RUN_STARTED_AT = Date.now()
 // Session state storage: Map<conversationId, ActivityModel>
 const sessionModels = new Map()
 
+function readPluginConfig() {
+  try {
+    const file = path.join(__dirname, 'config.json')
+    if (!fs.existsSync(file)) return {}
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function configuredDefaultLocale() {
+  if (process.env.USAGE_HUD_LANG) return normalizeLocale(process.env.USAGE_HUD_LANG, null)
+  const cfg = readPluginConfig()
+  if (typeof cfg.lang === 'string' && cfg.lang.trim()) return normalizeLocale(cfg.lang, null)
+  return null
+}
+
+function configuredWindowOptions() {
+  const cfg = readPluginConfig()
+  const modelWindows = {}
+  if (cfg.modelWindows && typeof cfg.modelWindows === 'object' && !Array.isArray(cfg.modelWindows)) {
+    Object.assign(modelWindows, cfg.modelWindows)
+  }
+  if (process.env.USAGE_HUD_CONTEXT_WINDOWS) {
+    try {
+      const parsed = JSON.parse(process.env.USAGE_HUD_CONTEXT_WINDOWS)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.assign(modelWindows, parsed)
+      }
+    } catch {}
+  }
+
+  let fallbackWindows = cfg.fallbackWindows !== false
+  if (process.env.USAGE_HUD_FALLBACK_WINDOWS !== undefined) {
+    const flag = String(process.env.USAGE_HUD_FALLBACK_WINDOWS).trim().toLowerCase()
+    fallbackWindows = !['0', 'false', 'no', 'off'].includes(flag)
+  }
+
+  const defaultWindow = process.env.USAGE_HUD_DEFAULT_WINDOW ?? cfg.defaultWindow ?? null
+  return { modelWindows, defaultWindow, fallbackWindows }
+}
+
+function resolveLocale(parsedUrl, bodyLang = null) {
+  const fromQuery = parsedUrl?.searchParams?.get('lang')
+  if (fromQuery) return normalizeLocale(fromQuery, 'pt-BR')
+  if (bodyLang) return normalizeLocale(bodyLang, 'pt-BR')
+  return configuredDefaultLocale() || 'pt-BR'
+}
+
 /* ---------------- quota do host ---------------- */
 
 // A cota por modelo vem do Language Server do próprio app. O percentual só
@@ -45,19 +99,90 @@ const configsCache = { at: 0, models: [] }
 const csrfCache = { at: 0, port: 0, token: null }
 const baseCache = { at: 0, base: '' }
 
-function languageServerLogPorts() {
-  const roam = process.env.APPDATA || path.join(homeDir(), 'AppData', 'Roaming')
-  try {
-    const log = fs.readFileSync(path.join(roam, 'Antigravity', 'logs', 'language_server.log'), 'utf8')
-    const ports = [...log.matchAll(/listening on random port at (\d+) for HTTP/g)]
-      .map(match => parseInt(match[1], 10))
-      .filter(port => Number.isFinite(port) && port > 0)
-    // A porta mais nova fica por último no log. O app sobe dois listeners (HTTPS
-    // e HTTP); só o HTTP responde ao CSRF, então a ordem importa.
-    return [...new Set(ports)].reverse()
-  } catch {
-    return []
+function languageServerLogFiles() {
+  const home = homeDir()
+  const files = []
+  const logDirs = []
+
+  if (process.env.ANTIGRAVITY_LS_LOG) files.push(process.env.ANTIGRAVITY_LS_LOG)
+  if (process.env.ANTIGRAVITY_APP_DATA_DIR) {
+    logDirs.push(path.join(process.env.ANTIGRAVITY_APP_DATA_DIR, 'logs'))
   }
+
+  // Windows (%APPDATA%\Antigravity\logs)
+  const roam = process.env.APPDATA || path.join(home, 'AppData', 'Roaming')
+  logDirs.push(path.join(roam, 'Antigravity', 'logs'))
+
+  // Linux / Ubuntu (XDG user directories & Remote SSH hub server, no root required)
+  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, '.config')
+  const xdgState = process.env.XDG_STATE_HOME || path.join(home, '.local', 'state')
+  const xdgData = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share')
+  logDirs.push(
+    path.join(xdgConfig, 'Antigravity', 'logs'),
+    path.join(xdgConfig, 'antigravity', 'logs'),
+    path.join(xdgState, 'Antigravity', 'logs'),
+    path.join(xdgState, 'antigravity', 'logs'),
+    path.join(xdgData, 'Antigravity', 'logs'),
+    path.join(xdgData, 'antigravity', 'logs'),
+    path.join(home, '.gemini', 'antigravity', 'logs'),
+    path.join(home, '.antigravity-hub-server', 'data'),
+    path.join(home, '.antigravity-hub-server', 'logs'),
+    path.join(home, '.antigravity-server', 'data'),
+    path.join(home, '.antigravity-server', 'data', 'logs'),
+    path.join(home, '.antigravity-server', 'logs'),
+  )
+
+  // macOS
+  logDirs.push(path.join(home, 'Library', 'Application Support', 'Antigravity', 'logs'))
+
+  const isLsLogName = name => /^(?:language_server(?:[._-].*)?|ls-[\w.-]+)\.log$/i.test(name)
+
+  for (const dir of [...new Set(logDirs)]) {
+    files.push(path.join(dir, 'language_server.log'))
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.isFile() && isLsLogName(entry.name)) {
+          files.push(path.join(dir, entry.name))
+        } else if (entry.isDirectory()) {
+          const subDir = path.join(dir, entry.name)
+          files.push(path.join(subDir, 'language_server.log'))
+          try {
+            for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
+              if (sub.isFile() && isLsLogName(sub.name)) files.push(path.join(subDir, sub.name))
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  const existing = []
+  for (const file of [...new Set(files)]) {
+    try {
+      const stat = fs.statSync(file)
+      if (stat.isFile()) existing.push({ file, mtimeMs: stat.mtimeMs })
+    } catch {}
+  }
+  existing.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  return existing.map(entry => entry.file)
+}
+
+function languageServerLogPorts() {
+  const found = []
+  for (const file of languageServerLogFiles()) {
+    try {
+      const log = fs.readFileSync(file, 'utf8')
+      const ports = [...log.matchAll(/listening on random port at (\d+) for HTTP(?!S)\b/g)]
+        .map(match => parseInt(match[1], 10))
+        .filter(port => Number.isFinite(port) && port > 0)
+        .reverse()
+      found.push(...ports)
+    } catch {}
+  }
+  // Newest log & newest port first: the app spawns HTTPS and HTTP listeners,
+  // and only the HTTP listener should be queried over plain HTTP.
+  return [...new Set(found)]
 }
 
 // O app reinicia o Language Server com outra porta e pode deixar mais de um
@@ -115,7 +240,7 @@ async function modelConfigs() {
   if (!base) return configsCache.models
   try {
     const port = Number(new URL(base).port) || 0
-    const csrf = await csrfFor(port)
+    const csrf = await languageServerCsrf(base)
     if (!csrf) return configsCache.models
     const body = await request(port, '/exa.language_server_pb.LanguageServerService/GetUserStatus', {
       method: 'POST',
@@ -141,13 +266,26 @@ async function modelConfigs() {
 const quotaCache = { at: 0, summary: null }
 const quotaInFlight = { promise: null }
 
-async function quotaSummary() {
+function quotaSummaryHasExpiredBucket(summary, now = Date.now()) {
+  if (!summary || !Array.isArray(summary.groups)) return false
+  for (const group of summary.groups) {
+    if (!Array.isArray(group?.buckets)) continue
+    for (const bucket of group.buckets) {
+      if (bucket?.disabled === true || !bucket?.resetTime) continue
+      const at = Date.parse(bucket.resetTime)
+      if (Number.isFinite(at) && at <= now) return true
+    }
+  }
+  return false
+}
+
+async function quotaSummary({ force = false, allowStale = true } = {}) {
   const now = Date.now()
-  if (now - quotaCache.at < 15_000) return quotaCache.summary
-  if (quotaInFlight.promise) return quotaInFlight.promise
-  quotaInFlight.promise = (async () => {
+  const expired = quotaSummaryHasExpiredBucket(quotaCache.summary, now)
+  if (!force && !expired && now - quotaCache.at < 15_000) return quotaCache.summary
+  quotaInFlight.promise ??= (async () => {
     const base = await resolveLanguageServerBase()
-    if (!base) return quotaCache.summary
+    if (!base) return null
     try {
       const csrf = await languageServerCsrf(base)
       const body = Buffer.from(JSON.stringify({}), 'utf8')
@@ -163,17 +301,18 @@ async function quotaSummary() {
         if (summary && Array.isArray(summary.groups)) {
           quotaCache.summary = summary
           quotaCache.at = now
+          return summary
         }
       }
     } catch {
       // Porta ou CSRF mudaram: a próxima consulta resolve de novo.
       forgetLanguageServer()
     }
-    return quotaCache.summary
+    return null
   })().finally(() => {
     quotaInFlight.promise = null
   })
-  return quotaInFlight.promise
+  return await quotaInFlight.promise ?? (allowStale ? quotaCache.summary : null)
 }
 
 /* ---------------- contexto detalhado ---------------- */
@@ -288,7 +427,7 @@ async function readContextUsage(convId) {
     try {
       const port = Number(new URL(base).port) || 0
       if (!port) continue
-      const csrf = await csrfFor(port)
+      const csrf = await languageServerCsrf(base)
       if (!csrf) continue
 
       const body = await connectFirstFrame(
@@ -298,17 +437,23 @@ async function readContextUsage(convId) {
         csrf,
       )
       const usage = JSON.parse(body)?.update?.contextWindowUsage
+      const toNum = value => (typeof value === 'string' && value.trim() !== '' ? Number(value) : value)
+      const usedTokens = toNum(usage?.estimatedTokensUsed)
+      const maxTokens = toNum(usage?.maxContextTokens)
       if (
         usage &&
-        Number.isFinite(usage.estimatedTokensUsed) &&
-        Number.isFinite(usage.maxContextTokens) &&
-        usage.maxContextTokens > 0
+        typeof usedTokens === 'number' &&
+        Number.isFinite(usedTokens) &&
+        usedTokens >= 0 &&
+        typeof maxTokens === 'number' &&
+        Number.isFinite(maxTokens) &&
+        maxTokens > 0
       ) {
         baseCache.base = base
         baseCache.at = Date.now()
         return {
-          tokens: usage.estimatedTokensUsed,
-          window: usage.maxContextTokens,
+          tokens: usedTokens,
+          window: maxTokens,
           groups: contextGroups(usage.tokenGroups),
         }
       }
@@ -373,8 +518,11 @@ async function resolveLanguageServerBase() {
     try {
       const port = Number(new URL(base).port) || 0
       if (!port) continue
-      const csrf = await csrfFor(port)
+      const csrf = await languageServerCsrf(base)
       if (!csrf) continue
+      // Quando o token vem de ANTIGRAVITY_CSRF_TOKEN, ainda validamos que a
+      // porta candidata está viva antes de guardar em cache.
+      if (process.env.ANTIGRAVITY_CSRF_TOKEN) await request(port, '/')
       baseCache.base = base
       baseCache.at = Date.now()
       return base
@@ -425,11 +573,12 @@ function cancelBody(cascadeId) {
   return Buffer.concat([Buffer.from([0x0a, id.length]), id, Buffer.from([0x10, 0x01, 0x18, 0x01])])
 }
 
-async function cancelCascade(cascadeId) {
+async function cancelCascade(cascadeId, locale = 'pt-BR') {
+  const msg = getMessages(locale)
   const base = await languageServerBase()
-  if (!base) return { ok: false, message: 'Language Server não localizado' }
+  if (!base) return { ok: false, message: msg.errLsNotFound }
   const csrf = await languageServerCsrf(base)
-  if (!csrf) return { ok: false, message: 'CSRF do Language Server não localizado' }
+  if (!csrf) return { ok: false, message: msg.errCsrfNotFound }
 
   try {
     const res = await postRaw(
@@ -457,18 +606,20 @@ async function cancelCascade(cascadeId) {
 
 /* ---------------- métricas ---------------- */
 
-async function computeMetrics(targetConvId) {
+async function computeMetrics(targetConvId, locale = 'pt-BR') {
   const id = targetConvId || currentConversationId()
   const file = id ? transcriptPath(id) : null
   const raw = id ? modelFor(id) : null
   const reading = file ? contextFromSteps(parseSteps(readTail(file))) : contextFromSteps([])
   const live = id ? await fetchContextUsage(id) : null
+  const fallback = !live && file ? resolveContextWindow(raw, configuredWindowOptions()) : { window: null, source: null }
   const tokens = live ? live.tokens : reading.tokens
-  const window = live ? live.window : null
+  const window = live ? live.window : fallback.window
+  const windowSource = live ? 'language-server' : fallback.source
   const pct = contextPct(tokens, window)
   const summary = summaryFor(id)
   const [models, quotaSummaryData] = await Promise.all([modelConfigs(), quotaSummary()])
-  const quota = quotaSummaryReading(quotaSummaryData, raw) ?? quotaReading(quotaFor(models, raw))
+  const quota = quotaSummaryReading(quotaSummaryData, raw, Date.now(), locale) ?? quotaReading(quotaFor(models, raw), Date.now(), locale)
   const model = splitModel(raw)
 
   return {
@@ -482,6 +633,7 @@ async function computeMetrics(targetConvId) {
       cache: reading.cache,
       output: reading.output,
       window,
+      windowSource,
       pct,
       free: window !== null && tokens !== null ? Math.max(0, window - tokens) : null,
       groups: live?.groups ?? [],
@@ -524,10 +676,10 @@ function currentConversationId() {
   return latestConversationId(undefined, RUN_STARTED_AT)
 }
 
-function subagentsFor(convId, parentWindow) {
+function subagentsFor(convId, parentWindow, locale = 'pt-BR') {
   const now = Date.now()
   const list = childrenOf(convId)
-    .map(row => childInfo(row, parentWindow, now))
+    .map(row => childInfo(row, parentWindow, now, locale))
     // A aba Overview mostra só o que está vivo; um filho recém-terminado fica
     // na lista por dois minutos para o resultado não sumir de imediato.
     .filter(agent => agent.status === 'running' || (agent.lastSeenMs > 0 && now - agent.lastSeenMs < 120_000))
@@ -538,32 +690,35 @@ function subagentsFor(convId, parentWindow) {
   return list
 }
 
-async function computeActivity(targetConvId) {
+async function computeActivity(targetConvId, locale = 'pt-BR') {
+  const msg = getMessages(locale)
+  const acts = getActivityTexts(locale)
   const convId = targetConvId || currentConversationId()
   const model = getSessionModel(convId)
-  let snap = model ? model.snapshot() : null
+  let snap = model ? model.snapshot(locale) : null
 
   if ((!snap || snap.kind === 'idle') && convId) {
     const saved = savedActivity(convId)
-    if (saved && model) snap = model.receive(saved.event, saved)
+    if (saved && model) snap = model.receive(saved.event, saved, locale)
   }
 
   const live = convId ? await fetchContextUsage(convId) : null
-  const subagents = subagentsFor(convId, live?.window ?? null)
+  const parentWindow = live?.window ?? (convId ? resolveContextWindow(modelFor(convId), configuredWindowOptions()).window : null)
+  const subagents = subagentsFor(convId, parentWindow, locale)
 
   if (model && subagents.length > 0) {
     const runningCount = subagents.filter(agent => agent.status === 'running').length
     model.setSubagentsInfo(runningCount, subagents.length)
-    snap = model.snapshot()
+    snap = model.snapshot(locale)
   }
 
   if (!snap) {
     snap = {
       conversationId: convId || null,
       kind: 'idle',
-      label: 'À disposição',
-      title: 'Aguardando próxima instrução.',
-      detail: convId ? 'Aguardando sua próxima mensagem' : 'Nenhuma sessão conectada',
+      label: acts.idle.label,
+      title: acts.idle.title,
+      detail: convId ? acts.idle.detail : msg.noSessionConnected,
       activeCount: 0,
       lastEvent: 'none',
       hasError: false,
@@ -576,11 +731,12 @@ async function computeActivity(targetConvId) {
   // A sessão pode estar em outro estado enquanto o subagente trabalha: nesse
   // caso o mascote mostra a coordenação, não o repouso.
   if (subagents.some(agent => agent.status === 'running') && snap.kind === 'idle') {
+    const runningCount = subagents.filter(agent => agent.status === 'running').length
     snap = {
       ...snap,
       kind: 'agents',
-      label: 'Coordenando subagentes',
-      detail: `${subagents.filter(agent => agent.status === 'running').length} de ${subagents.length} subagente(s) em atividade`,
+      label: acts.agents.label,
+      detail: msg.subagentsActive(runningCount, subagents.length),
     }
   }
 
@@ -610,6 +766,46 @@ function writeServerInfo(port) {
 }
 
 const reqPort = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.USAGE_HUD_PORT || '0', 10)
+const scheduleToken = randomBytes(32).toString('hex')
+const hostUiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN
+const schedule = createScheduledChat({
+  file: path.join(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || path.join(
+    homeDir(), '.gemini', 'antigravity', 'sidecar_data', 'usage-hud', 'usage_hud', 'data',
+  ), 'scheduled-chat.json'),
+  getQuota: () => quotaSummary({ force: true, allowStale: false }),
+})
+
+function checkSchedule() {
+  schedule.tick().catch(err => console.error('[usage-hud] Scheduled chat check failed', err.code ?? err.name))
+}
+
+async function handleSchedule(req, res, isLocalhost) {
+  const json = (status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify(data))
+  }
+  const hasHostToken = hostUiToken && req.headers['x-sidecar-token'] === hostUiToken
+  if (!isLocalhost || (!hasHostToken && req.headers['x-hud-schedule-token'] !== scheduleToken)) {
+    return json(403, { error: 'forbidden' })
+  }
+  if (req.method === 'GET') return json(200, schedule.snapshot())
+  if (req.method !== 'POST') return json(405, { error: 'method' })
+  let body = ''
+  try {
+    for await (const chunk of req.setEncoding('utf8').iterator({ destroyOnReturn: false })) {
+      body += chunk
+      if (body.length > 32 * 1024) {
+        req.resume()
+        return json(413, { error: 'invalid' })
+      }
+    }
+    const saved = schedule.save(JSON.parse(body))
+    json(200, saved)
+    checkSchedule()
+  } catch (err) {
+    json(err.code ? 500 : 400, { error: err.code ? 'storage' : err instanceof SyntaxError ? 'invalid' : err.message })
+  }
+}
 
 async function handleRequest(req, res) {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`)
@@ -622,7 +818,7 @@ async function handleRequest(req, res) {
 
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, X-HUD-Client')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, X-HUD-Client, X-HUD-Schedule-Token')
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204)
@@ -631,13 +827,17 @@ async function handleRequest(req, res) {
   }
 
   if (pathname === '/' || pathname === '/ui.html') {
+    // Keep the settings token private even when another web origin can reach localhost.
+    res.removeHeader('Access-Control-Allow-Origin')
+    const isLoopbackHost = /^((localhost|127\.0\.0\.1)|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')
     const uiPath = path.join(__dirname, 'ui.html')
     if (fs.existsSync(uiPath)) {
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       })
-      res.end(fs.readFileSync(uiPath, 'utf8'))
+      const html = fs.readFileSync(uiPath, 'utf8')
+      res.end(html.replace('content="__HUD_SCHEDULE_TOKEN__"', `content="${isLocalhost && isLoopbackHost ? scheduleToken : ''}"`))
     } else {
       res.writeHead(404, { 'Content-Type': 'text/plain' })
       res.end('ui.html not found')
@@ -657,9 +857,21 @@ async function handleRequest(req, res) {
     return
   }
 
+  if (pathname === '/api/config') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    })
+    res.end(JSON.stringify({ defaultLang: configuredDefaultLocale(), platform: process.platform }))
+    return
+  }
+
+  if (pathname === '/api/scheduled-chat') return handleSchedule(req, res, isLocalhost)
+
   if (pathname === '/api/stats') {
     try {
-      const stats = await computeMetrics(convId)
+      const locale = resolveLocale(parsedUrl)
+      const stats = await computeMetrics(convId, locale)
       res.writeHead(200, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
@@ -674,7 +886,8 @@ async function handleRequest(req, res) {
 
   if (pathname === '/api/activity') {
     try {
-      const activity = await computeActivity(convId)
+      const locale = resolveLocale(parsedUrl)
+      const activity = await computeActivity(convId, locale)
       res.writeHead(200, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
@@ -732,22 +945,24 @@ async function handleRequest(req, res) {
     req.on('end', async () => {
       try {
         const data = JSON.parse(body || '{}')
+        const locale = resolveLocale(parsedUrl, typeof data.lang === 'string' ? data.lang : null)
+        const msg = getMessages(locale)
         const parent = typeof data.conversationId === 'string' ? data.conversationId : ''
         const agentId = typeof data.agentId === 'string' ? data.agentId : ''
         if (!parent || !agentId) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ ok: false, message: 'conversationId e agentId são obrigatórios' }))
+          res.end(JSON.stringify({ ok: false, message: msg.errStopParamsRequired }))
           return
         }
 
         const belongs = childrenOf(parent).some(row => row.conversation_id === agentId)
         if (!belongs) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ ok: false, message: 'subagente não pertence a esta conversa' }))
+          res.end(JSON.stringify({ ok: false, message: msg.errForeignSubagent }))
           return
         }
 
-        const result = await cancelCascade(agentId)
+        const result = await cancelCascade(agentId, locale)
         if (!result.ok) {
           res.writeHead(502, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ ok: false, status: 'failed', message: result.message }))
@@ -769,6 +984,7 @@ async function handleRequest(req, res) {
 }
 
 const server = http.createServer(handleRequest)
+const extraServers = []
 
 server.listen(reqPort, '127.0.0.1', () => {
   const address = server.address()
@@ -777,6 +993,9 @@ server.listen(reqPort, '127.0.0.1', () => {
   if (process.env.USAGE_HUD_NO_INFO !== '1') writeServerInfo(port)
 })
 
+const scheduleTimer = setInterval(checkSchedule, 2_000)
+checkSchedule()
+
 // O host escolhe uma porta entre algumas; manter as antigas evita que uma aba
 // aberta antes da troca fique sem resposta.
 if (process.env.USAGE_HUD_NO_INFO !== '1') {
@@ -784,13 +1003,19 @@ if (process.env.USAGE_HUD_NO_INFO !== '1') {
     try {
       const extraServer = http.createServer(handleRequest)
       extraServer.listen(port, '127.0.0.1').on('error', () => {})
+      extraServers.push(extraServer)
     } catch {}
   }
 }
 
-process.on('SIGINT', () => {
+function shutdown() {
+  clearInterval(scheduleTimer)
+  for (const extra of extraServers) {
+    try { extra.close() } catch {}
+  }
   server.close(() => process.exit(0))
-})
-process.on('SIGTERM', () => {
-  server.close(() => process.exit(0))
-})
+  setTimeout(() => process.exit(0), 1500).unref()
+}
+
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)

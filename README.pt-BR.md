@@ -17,7 +17,8 @@
   <a href="#começar-a-usar">Começar a usar</a> &nbsp; / &nbsp;
   <a href="#demonstração-e-recursos">Ver recursos</a> &nbsp; / &nbsp;
   <a href="#documentação-e-ajuda">Documentação</a> &nbsp; · &nbsp;
-  <a href="README.md">English</a>
+  <a href="README.md">English</a> &nbsp; · &nbsp;
+  <a href="README.zh-CN.md">中文</a>
 </p>
 
 ---
@@ -30,7 +31,7 @@ O painel lê o `contextWindowUsage` do Language Server do próprio app e mostra 
 
 O plugin reúne manifesto, hooks, uma skill de handoff e um sidecar. O Antigravity gerencia o processo do sidecar; ele executa um servidor HTTP em loopback e fornece a página do painel. É uma integração local com o aplicativo, sem publicação no marketplace oficial.
 
-Interface em português do Brasil. A versão 1.4.0 foi validada localmente no Windows em 16/11/2026, com a cota lida do Language Server e o painel abrindo zerado ao reiniciar o app. A integração pode precisar de ajustes quando o Antigravity mudar seus formatos ou interfaces.
+Interface com suporte a **português do Brasil**, **inglês** e **chinês simplificado (中文)**, com detecção automática e seletor rápido no cabeçalho, além de implantação no **Windows** e no **Ubuntu / Linux sem privilégios de administrador (`./sync.sh`)**. A integração pode precisar de ajustes quando o Antigravity mudar seus formatos ou interfaces.
 
 ## Demonstração e recursos
 
@@ -124,17 +125,15 @@ Não há botão de pausa. Com a preferência de sistema **movimento reduzido**, 
 
 ## Começar a usar
 
-Você precisa do Antigravity App no Windows e de Node.js 22 ou superior no `PATH`. O teste local usou Node.js 22.21.1. O runtime usa módulos nativos do Node e o SDK fornecido pelo Antigravity, sem `npm install` ou chave de API de IA adicional.
-
-Clone o projeto ou baixe o pacote da [release](https://github.com/ba-lison/agy-usage-hud/releases/latest):
+Copie ou extraia o código-fonte com os scripts e execute a instalação na conta que roda o Antigravity App. Os scripts reutilizam Node.js 22+ ou baixam uma versão portátil quando necessário. A instalação funciona sem privilégios de administrador.
 
 ```powershell
-git clone https://github.com/ba-lison/agy-usage-hud.git
-cd agy-usage-hud
-.\sync.bat
+.\sync.bat -Lang pt-BR
 ```
 
-O script copia o plugin para `%USERPROFILE%\.gemini\config\plugins\usage-hud`. Se já houver uma instalação, preserve uma cópia antes de executar: o script sobrescreve os arquivos de destino.
+No Ubuntu, execute `bash sync.sh --lang pt-BR`. O plugin é instalado em `%USERPROFILE%\.gemini\config\plugins\usage-hud` no Windows e em `~/.gemini/config/plugins/usage-hud` no Ubuntu.
+
+Para atualizar com backup, execute `.\sync.bat -Backup` ou `bash sync.sh --backup`. Para verificar a instalação, use `.\sync.bat -Check` ou `bash sync.sh --check`. [Guia de instalação no Ubuntu](docs/UBUNTU_DEPLOY.md)
 
 No Antigravity, confira o plugin em **Customizations > Installed** e abra o painel **AGY - UsageHUD**. Se o sidecar não aparecer, consulte a configuração de ativação na [documentação oficial de sidecars](https://antigravity.google/docs/sidecars); não substitua seu arquivo de configuração inteiro.
 

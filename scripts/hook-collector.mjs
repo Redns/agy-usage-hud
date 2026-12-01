@@ -8,7 +8,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { classifyTool, describeCall } from '../sidecars/usage_hud/activity-engine.mjs'
+import { classifyTool, describeCall, describeCallParts } from '../sidecars/usage_hud/activity-engine.mjs'
 
 const MAX_STDIN_BYTES = 1024 * 1024 // 1MB limit for hook payload
 const EVENT_NAME = process.argv[2] || 'unknown'
@@ -128,10 +128,12 @@ async function main() {
   }
 
   if (raw.toolCall && typeof raw.toolCall === 'object') {
+    const parts = describeCallParts(raw.toolCall)
     sanitized.toolCall = {
       name: typeof raw.toolCall.name === 'string' ? raw.toolCall.name.slice(0, 128) : '',
       kind: classifyTool(raw.toolCall.name),
       detail: describeCall(raw.toolCall),
+      ...(parts ? { detailKey: parts.key, detailArg: parts.arg } : {}),
     }
   }
 

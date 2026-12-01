@@ -542,4 +542,534 @@ console.log('\n9. Validando painel zerado ao abrir o app (sessão de ontem não 
 }
 console.log('   ✓ Painel abre zerado e adota a sessão nova quando ela existe.')
 
+// 10. Localização dinâmica em EN e ZH-CN na ActivityModel e no hook-collector
+console.log('\n10. Validando localização dinâmica em inglês (en) e chinês (zh-CN)...')
+{
+  const m = createActivityModel('i18n-session')
+  m.receive('PreToolUse', {
+    conversationId: 'i18n-session',
+    stepIdx: 1,
+    toolCall: { name: 'read_file', args: { Path: '/home/ubuntu/app/server.mjs' } },
+  })
+  assert.equal(m.snapshot('pt-BR').label, 'Lendo um arquivo')
+  assert.equal(m.snapshot('pt-BR').detail, 'Arquivo: server.mjs')
+  assert.equal(m.snapshot('en').label, 'Reading a file')
+  assert.equal(m.snapshot('en').detail, 'File: server.mjs')
+  assert.equal(m.snapshot('zh-CN').label, '读取文件')
+  assert.equal(m.snapshot('zh-CN').detail, '文件：server.mjs')
+
+  m.receive('Stop', { conversationId: 'i18n-session', terminationReason: 'NO_TOOL_CALL', fullyIdle: true })
+  assert.equal(m.snapshot('en').label, 'Done')
+  assert.equal(m.snapshot('zh-CN').label, '已完成')
+
+  // Hook collector grava detailKey/detailArg para troca instantânea de idioma
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-i18n-hook-'))
+  try {
+    await runHook('PreToolUse', {
+      conversationId: 'hook-i18n',
+      artifactDirectoryPath: tmpDir,
+      stepIdx: 2,
+      toolCall: { name: 'run_command', args: { toolSummary: 'Unit test' } },
+    })
+    const saved = JSON.parse(fs.readFileSync(path.join(tmpDir, '.system_generated', 'activity-state.json'), 'utf8'))
+    assert.equal(saved.toolCall.detailKey, 'callCommand')
+    assert.equal(saved.toolCall.detailArg, 'Unit test')
+    assert.equal(describeCall(saved.toolCall, 'en'), 'Command: Unit test')
+    assert.equal(describeCall(saved.toolCall, 'zh-CN'), '命令：Unit test')
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+console.log('   ✓ ActivityModel e hook-collector suportam PT-BR, EN e ZH-CN dinamicamente.')
+
+// 11. Ubuntu / Linux XDG Language Server discovery + API ?lang=en / ?lang=zh-CN
+console.log('\n11. Validando descoberta XDG no Ubuntu (~/.config/Antigravity/logs) e API multilíngue...')
+{
+  const serverPath = path.resolve(__dirname, '../sidecars/usage_hud/server.mjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-ubuntu-xdg-'))
+  const convId = 'conv-ubuntu-xdg'
+  const logs = path.join(home, '.gemini', 'antigravity', 'brain', convId, '.system_generated', 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  fs.writeFileSync(
+    path.join(logs, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', content: 'Model Selection` from None to Gemini 4 Hydrogen (Medium). No need to comment' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', input_tokens: 2000, cache_read_tokens: 1000, output_tokens: 50 }),
+    ].join('\n') + '\n',
+  )
+
+  const usage = { estimatedTokensUsed: 3000, maxContextTokens: 256000, tokenGroups: [{ name: 'Chat Messages', numTokens: 3000 }] }
+  const quota = {
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        description: 'Models within this group: Gemini 4 Hydrogen',
+        buckets: [
+          { window: 'weekly', remainingFraction: 0.80, resetTime: new Date(Date.now() + 4 * 86_400_000).toISOString() },
+          { window: '5h', remainingFraction: 0.90, resetTime: new Date(Date.now() + 3 * 3_600_000).toISOString() },
+        ],
+      },
+    ],
+  }
+  const fakeLs = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><script>window.__x = {"csrfToken":"ubuntu-csrf"}</script></html>')
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('StreamAgentStateUpdates')) {
+      req.resume()
+      req.on('end', () => {
+        const payload = Buffer.from(JSON.stringify({ update: { conversationId: convId, contextWindowUsage: usage } }))
+        const header = Buffer.from([0, (payload.length >>> 24) & 255, (payload.length >>> 16) & 255, (payload.length >>> 8) & 255, payload.length & 255])
+        res.writeHead(200, { 'Content-Type': 'application/connect+json' })
+        res.end(Buffer.concat([header, payload]))
+      })
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('RetrieveUserQuotaSummary')) {
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ response: quota }))
+      })
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  const livePort = await new Promise(resolve => fakeLs.listen(0, '127.0.0.1', () => resolve(fakeLs.address().port)))
+
+  // Grava language_server.log apenas no diretório XDG Linux (~/.config/Antigravity/logs)
+  const xdgLogDir = path.join(home, '.config', 'Antigravity', 'logs')
+  fs.mkdirSync(xdgLogDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(xdgLogDir, 'language_server.log'),
+    `I1114 10:00:00.001000 1 server.go:1139] Language server listening on random port at ${livePort} for HTTP\n`,
+  )
+
+  const env = {
+    ...process.env,
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'nonexistent-appdata'),
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    ANTIGRAVITY_SIDECAR_WEB_PORT: '0',
+    USAGE_HUD_NO_INFO: '1',
+  }
+  delete env.ANTIGRAVITY_CSRF_TOKEN
+  delete env.ANTIGRAVITY_LS_ADDRESS
+  delete env.ANTIGRAVITY_LS_LOG
+  const sidecar = spawn(process.execPath, [serverPath], { env })
+  let output = ''
+  sidecar.stdout.on('data', chunk => (output += chunk))
+  sidecar.stderr.on('data', () => {})
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('sidecar não iniciou a tempo')), 8000)
+    sidecar.stdout.on('data', () => {
+      const match = /127\.0\.0\.1:(\d+)/.exec(output)
+      if (!match) return
+      clearTimeout(timer)
+      resolve(Number(match[1]))
+    })
+    sidecar.on('exit', code => { clearTimeout(timer); reject(new Error(`sidecar saiu com código ${code}`)) })
+  })
+
+  try {
+    const enStats = await (await fetch(`http://127.0.0.1:${port}/api/stats?convId=${convId}&lang=en`)).json()
+    assert.equal(enStats.context.source, 'language-server', 'descobre Language Server via XDG ~/.config/Antigravity/logs')
+    assert.equal(enStats.quota.window, '5 hours')
+    assert.equal(enStats.quota.detail[0].name, 'Weekly')
+
+    const zhStats = await (await fetch(`http://127.0.0.1:${port}/api/stats?convId=${convId}&lang=zh-CN`)).json()
+    assert.equal(zhStats.quota.window, '5 小时')
+    assert.equal(zhStats.quota.detail[0].name, '每周')
+
+    const enAct = await (await fetch(`http://127.0.0.1:${port}/api/activity?lang=en`)).json()
+    assert.equal(enAct.label, 'Idle')
+    const zhAct = await (await fetch(`http://127.0.0.1:${port}/api/activity?lang=zh-CN`)).json()
+    assert.equal(zhAct.label, '待命中')
+
+    const stopZh = await (await fetch(`http://127.0.0.1:${port}/api/subagents/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: 'zh-CN' }),
+    })).json()
+    assert.match(stopZh.message, /conversationId/)
+    assert.match(stopZh.message, /必填/)
+  } finally {
+    sidecar.kill()
+    fakeLs.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+console.log('   ✓ Descoberta XDG do Ubuntu e endpoints EN/ZH-CN validados.')
+
+// 12. Scripts de implantação Ubuntu sem root (LF + sem sudo) e cobertura de idiomas na UI
+console.log('\n12. Validando scripts de deploy Ubuntu sem root e dicionários da UI...')
+{
+  for (const rel of ['../sync.sh', '../scripts/deploy-ubuntu.sh']) {
+    const content = fs.readFileSync(path.resolve(__dirname, rel), 'utf8')
+    assert.ok(!content.includes('\r'), `${rel} deve usar LF (sem CRLF)`)
+    const nonCommentLines = content.split('\n').filter(line => !/^\s*#/.test(line) && !/echo|printf|cat|warn|log|die|No sudo|no sudo|without sudo/i.test(line))
+    assert.ok(!nonCommentLines.some(line => /\bsudo\b/.test(line)), `${rel} não deve executar sudo`)
+  }
+  const uiHtml = fs.readFileSync(path.resolve(__dirname, '../sidecars/usage_hud/ui.html'), 'utf8')
+  assert.ok(uiHtml.includes('data-lang="en"') && uiHtml.includes('data-lang="zh-CN"') && uiHtml.includes('data-lang="pt-BR"'), 'ui.html possui seletor EN / 中文 / PT')
+}
+console.log('   ✓ Scripts Ubuntu sem root (LF) e seletor multilíngue da UI validados.')
+
+// 13. Porta HTTPS no log nunca recebe HTTP; fallback de janela para Gemini 4 Neon e overrides via env
+console.log('\n13. Validando isolamento de porta HTTPS (sem TLS spam) e fallback de janela de contexto...')
+{
+  const serverPath = path.resolve(__dirname, '../sidecars/usage_hud/server.mjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-https-guard-'))
+  const convId = 'conv-neon-fallback'
+  const logs = path.join(home, '.gemini', 'antigravity', 'brain', convId, '.system_generated', 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  fs.writeFileSync(
+    path.join(logs, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', content: 'Model Selection` from None to Gemini 4 Neon (XHigh). No need to comment' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', input_tokens: 120000, cache_read_tokens: 342000, output_tokens: 500 }),
+    ].join('\n') + '\n',
+  )
+
+  let httpsHits = 0
+  const fakeHttpsPort = http.createServer((req, res) => {
+    httpsHits++
+    res.writeHead(400)
+    res.end('plain http sent to https listener')
+  })
+  const httpsPort = await new Promise(resolve => fakeHttpsPort.listen(0, '127.0.0.1', () => resolve(fakeHttpsPort.address().port)))
+
+  const fakeHttpNoCsrf = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    res.end('ok without csrf')
+  })
+  const httpPort = await new Promise(resolve => fakeHttpNoCsrf.listen(0, '127.0.0.1', () => resolve(fakeHttpNoCsrf.address().port)))
+
+  const logDir = path.join(home, 'AppData', 'Antigravity', 'logs')
+  fs.mkdirSync(logDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(logDir, 'language_server.log'),
+    [
+      `I1124 07:58:12.098579 1 server.go:1312] Language server listening on random port at ${httpsPort} for HTTPS (gRPC)`,
+      `I1124 07:58:12.100083 1 server.go:1320] Language server listening on random port at ${httpPort} for HTTP`,
+    ].join('\n') + '\n',
+  )
+
+  const spawnWithEnv = async extraEnv => {
+    const env = {
+      ...process.env,
+      USERPROFILE: home,
+      HOME: home,
+      APPDATA: path.join(home, 'AppData'),
+      ANTIGRAVITY_SIDECAR_WEB_PORT: '0',
+      USAGE_HUD_NO_INFO: '1',
+      ...extraEnv,
+    }
+    delete env.ANTIGRAVITY_CSRF_TOKEN
+    delete env.ANTIGRAVITY_LS_ADDRESS
+    delete env.ANTIGRAVITY_LS_LOG
+    const child = spawn(process.execPath, [serverPath], { env })
+    let out = ''
+    child.stdout.on('data', c => (out += c))
+    child.stderr.on('data', () => {})
+    const port = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('sidecar não iniciou a tempo')), 8000)
+      child.stdout.on('data', () => {
+        const m = /127\.0\.0\.1:(\d+)/.exec(out)
+        if (!m) return
+        clearTimeout(timer)
+        resolve(Number(m[1]))
+      })
+      child.on('exit', code => { clearTimeout(timer); reject(new Error(`sidecar saiu com código ${code}`)) })
+    })
+    return { child, port }
+  }
+
+  try {
+    // Caso A: fallback embutido (Gemini 4 Neon -> 1M, source: transcript, windowSource: estimated)
+    const a = await spawnWithEnv({})
+    try {
+      const stats = await (await fetch(`http://127.0.0.1:${a.port}/api/stats?convId=${convId}&lang=zh-CN`)).json()
+      assert.equal(stats.context.source, 'transcript')
+      assert.equal(stats.context.tokens, 462000)
+      assert.equal(stats.context.window, 1_000_000)
+      assert.equal(stats.context.windowSource, 'estimated')
+      assert.equal(stats.context.pct, 46)
+      assert.equal(stats.context.free, 538000)
+      assert.equal(httpsHits, 0, 'porta HTTPS nunca deve receber requisição HTTP em texto plano')
+    } finally {
+      a.child.kill()
+    }
+
+    // Caso B: override explícito via USAGE_HUD_CONTEXT_WINDOWS
+    const b = await spawnWithEnv({ USAGE_HUD_CONTEXT_WINDOWS: JSON.stringify({ 'Gemini 4 Neon': 512000 }) })
+    try {
+      const stats = await (await fetch(`http://127.0.0.1:${b.port}/api/stats?convId=${convId}`)).json()
+      assert.equal(stats.context.window, 512000)
+      assert.equal(stats.context.windowSource, 'config')
+      assert.equal(stats.context.pct, 90)
+    } finally {
+      b.child.kill()
+    }
+
+    // Caso C: USAGE_HUD_FALLBACK_WINDOWS=0 desativa o fallback embutido
+    const c = await spawnWithEnv({ USAGE_HUD_FALLBACK_WINDOWS: '0' })
+    try {
+      const stats = await (await fetch(`http://127.0.0.1:${c.port}/api/stats?convId=${convId}`)).json()
+      assert.equal(stats.context.window, null)
+      assert.equal(stats.context.windowSource, null)
+      assert.equal(stats.context.pct, null)
+    } finally {
+      c.child.kill()
+    }
+  } finally {
+    fakeHttpsPort.close()
+    fakeHttpNoCsrf.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+console.log('   ✓ Porta HTTPS ignorada (0 hits HTTP) e fallback/override de janela validados.')
+
+// 14. ANTIGRAVITY_CSRF_TOKEN explícito + campos numéricos string (int64 Proto3 JSON)
+console.log('\n14. Validando ANTIGRAVITY_CSRF_TOKEN em todas as rotas e números int64 em string...')
+{
+  const serverPath = path.resolve(__dirname, '../sidecars/usage_hud/server.mjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-csrf-env-'))
+  const convId = 'conv-csrf-env'
+  const logs = path.join(home, '.gemini', 'antigravity', 'brain', convId, '.system_generated', 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  fs.writeFileSync(
+    path.join(logs, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', content: 'Model Selection` from None to Gemini 4 Neon (High). No need to comment' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', input_tokens: 10000, cache_read_tokens: 90000, output_tokens: 100 }),
+    ].join('\n') + '\n',
+  )
+
+  const fakeLs = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/') {
+      // Simula build que não expõe csrfToken na raiz
+      res.writeHead(404)
+      res.end('not found')
+      return
+    }
+    if (req.headers['x-codeium-csrf-token'] !== 'env-csrf-secret') {
+      res.writeHead(403)
+      res.end('forbidden')
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('StreamAgentStateUpdates')) {
+      req.resume()
+      req.on('end', () => {
+        const payload = Buffer.from(JSON.stringify({
+          update: {
+            conversationId: convId,
+            contextWindowUsage: {
+              estimatedTokensUsed: '100000',
+              maxContextTokens: '1000000',
+              tokenGroups: [{ name: 'Chat Messages', numTokens: 100000 }],
+            },
+          },
+        }))
+        const header = Buffer.from([0, (payload.length >>> 24) & 255, (payload.length >>> 16) & 255, (payload.length >>> 8) & 255, payload.length & 255])
+        res.writeHead(200, { 'Content-Type': 'application/connect+json' })
+        res.end(Buffer.concat([header, payload]))
+      })
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('RetrieveUserQuotaSummary')) {
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          response: {
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                description: 'Models within this group: Gemini 4 Hydrogen',
+                buckets: [{ window: '5h', remainingFraction: 0.85, resetTime: new Date(Date.now() + 2 * 3_600_000).toISOString() }],
+              },
+            ],
+          },
+        }))
+      })
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('GetUserStatus')) {
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ userStatus: { cascadeModelConfigData: { clientModelConfigs: [] } } }))
+      })
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  const lsPort = await new Promise(resolve => fakeLs.listen(0, '127.0.0.1', () => resolve(fakeLs.address().port)))
+
+  const env = {
+    ...process.env,
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'AppData'),
+    ANTIGRAVITY_SIDECAR_WEB_PORT: '0',
+    USAGE_HUD_NO_INFO: '1',
+    ANTIGRAVITY_LS_ADDRESS: `http://127.0.0.1:${lsPort}`,
+    ANTIGRAVITY_CSRF_TOKEN: 'env-csrf-secret',
+  }
+  const sidecar = spawn(process.execPath, [serverPath], { env })
+  let out = ''
+  sidecar.stdout.on('data', c => (out += c))
+  sidecar.stderr.on('data', () => {})
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('sidecar não iniciou a tempo')), 8000)
+    sidecar.stdout.on('data', () => {
+      const m = /127\.0\.0\.1:(\d+)/.exec(out)
+      if (!m) return
+      clearTimeout(timer)
+      resolve(Number(m[1]))
+    })
+    sidecar.on('exit', code => { clearTimeout(timer); reject(new Error(`sidecar saiu com código ${code}`)) })
+  })
+
+  try {
+    const stats = await (await fetch(`http://127.0.0.1:${port}/api/stats?convId=${convId}&lang=en`)).json()
+    assert.equal(stats.context.source, 'language-server')
+    assert.equal(stats.context.windowSource, 'language-server')
+    assert.equal(stats.context.tokens, 100000)
+    assert.equal(stats.context.window, 1_000_000)
+    assert.equal(stats.context.pct, 10)
+    assert.equal(stats.quota.remainingPct, 85)
+    assert.equal(stats.quota.window, '5 hours')
+  } finally {
+    sidecar.kill()
+    fakeLs.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+console.log('   ✓ ANTIGRAVITY_CSRF_TOKEN e valores numéricos int64 em string validados.')
+
+// 15. Descoberta do Language Server no SSH Remote (~/.antigravity-hub-server/data/ls-*.log)
+console.log('\n15. Validando descoberta do Language Server em Ubuntu SSH Remote (~/.antigravity-hub-server/data/ls-*.log)...')
+{
+  const serverPath = path.resolve(__dirname, '../sidecars/usage_hud/server.mjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-ssh-hub-'))
+  const convId = 'conv-ssh-hub'
+  const logs = path.join(home, '.gemini', 'antigravity', 'brain', convId, '.system_generated', 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  fs.writeFileSync(
+    path.join(logs, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', content: 'Model Selection` from None to Gemini 4 Neon (XHigh). No need to comment' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', input_tokens: 20000, cache_read_tokens: 101700, output_tokens: 100 }),
+    ].join('\n') + '\n',
+  )
+
+  const fakeLs = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><script>window.__x = {"csrfToken":"ssh-hub-csrf"}</script></html>')
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('StreamAgentStateUpdates')) {
+      req.resume()
+      req.on('end', () => {
+        const payload = Buffer.from(JSON.stringify({
+          update: {
+            conversationId: convId,
+            contextWindowUsage: {
+              estimatedTokensUsed: 245100,
+              maxContextTokens: 512000,
+              tokenGroups: [{ name: 'Chat Messages', numTokens: 200000 }, { name: 'System Prompt', numTokens: 45100 }],
+            },
+          },
+        }))
+        const header = Buffer.from([0, (payload.length >>> 24) & 255, (payload.length >>> 16) & 255, (payload.length >>> 8) & 255, payload.length & 255])
+        res.writeHead(200, { 'Content-Type': 'application/connect+json' })
+        res.end(Buffer.concat([header, payload]))
+      })
+      return
+    }
+    if (req.method === 'POST' && req.url.includes('RetrieveUserQuotaSummary')) {
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          response: {
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                description: 'Models within this group: Gemini 4 Hydrogen',
+                buckets: [{ window: '5h', remainingFraction: 0.27, resetTime: new Date(Date.now() + 2 * 3_600_000).toISOString() }],
+              },
+            ],
+          },
+        }))
+      })
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  const livePort = await new Promise(resolve => fakeLs.listen(0, '127.0.0.1', () => resolve(fakeLs.address().port)))
+
+  const hubDataDir = path.join(home, '.antigravity-hub-server', 'data')
+  fs.mkdirSync(hubDataDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(hubDataDir, 'ls-2.34.0.log'),
+    [
+      'I1124 07:58:12.098579 1 server.go:1312] Language server listening on random port at 9 for HTTPS (gRPC)',
+      `I1124 07:58:12.100083 1 server.go:1320] Language server listening on random port at ${livePort} for HTTP`,
+    ].join('\n') + '\n',
+  )
+
+  const env = {
+    ...process.env,
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'nonexistent-appdata'),
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    ANTIGRAVITY_SIDECAR_WEB_PORT: '0',
+    USAGE_HUD_NO_INFO: '1',
+  }
+  delete env.ANTIGRAVITY_CSRF_TOKEN
+  delete env.ANTIGRAVITY_LS_ADDRESS
+  delete env.ANTIGRAVITY_LS_LOG
+  const sidecar = spawn(process.execPath, [serverPath], { env })
+  let out = ''
+  sidecar.stdout.on('data', c => (out += c))
+  sidecar.stderr.on('data', () => {})
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('sidecar não iniciou a tempo')), 8000)
+    sidecar.stdout.on('data', () => {
+      const m = /127\.0\.0\.1:(\d+)/.exec(out)
+      if (!m) return
+      clearTimeout(timer)
+      resolve(Number(m[1]))
+    })
+    sidecar.on('exit', code => { clearTimeout(timer); reject(new Error(`sidecar saiu com código ${code}`)) })
+  })
+
+  try {
+    const stats = await (await fetch(`http://127.0.0.1:${port}/api/stats?convId=${convId}&lang=zh-CN`)).json()
+    assert.equal(stats.context.source, 'language-server', 'descobre ls-*.log em ~/.antigravity-hub-server/data')
+    assert.equal(stats.context.windowSource, 'language-server')
+    assert.equal(stats.context.window, 512000)
+    assert.equal(stats.context.tokens, 245100)
+    assert.equal(stats.context.pct, 48)
+    assert.equal(stats.quota.remainingPct, 27)
+    assert.equal(stats.quota.consumedPct, 73)
+  } finally {
+    sidecar.kill()
+    fakeLs.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+}
+console.log('   ✓ Descoberta SSH Remote (~/.antigravity-hub-server/data/ls-*.log) validada.')
+
 console.log('\n🎉 Todos os testes de integração foram executados e passaram com 100% de sucesso!')

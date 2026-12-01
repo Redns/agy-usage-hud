@@ -3,7 +3,7 @@
     "server.mjs"
   ],
   "command": "node",
-  "description": "Dashboard vertical de uso do modelo, janela de 5h e consumo de tokens",
+  "description": "Vertical side panel for model usage, quota windows, context window, and subagents",
   "display_name": "AGY - UsageHUD",
   "has_web_ui": true,
   "restart_policy": "always",
