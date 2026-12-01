@@ -75,7 +75,7 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
     await page.locator('#mcp-toggle').click();
     assert.equal(await mcpEmpty.isVisible(), false);
 
-    // A dica acompanha o cursor em vez de ficar presa a um canto do cartão.
+    // A dica aparece junto do cursor no instante do hover e depois fica fixa.
     const cardBox = await page.locator('#schedule-card').boundingBox();
     await page.mouse.move(cardBox.x + 30, cardBox.y + 18);
     await page.waitForTimeout(450);
@@ -83,10 +83,13 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
     assert.equal(await tooltip.isVisible(), true);
     assert.equal(await tooltip.innerText(), '查看定时对话设置');
     const firstTip = await tooltip.boundingBox();
+    assert.ok(Math.abs(firstTip.x - (cardBox.x + 30 + 14)) < 4,
+      `tooltip should appear next to the hover position (${firstTip.x})`);
     await page.mouse.move(cardBox.x + 140, cardBox.y + 18);
     await page.waitForTimeout(120);
     const secondTip = await tooltip.boundingBox();
-    assert.ok(secondTip.x > firstTip.x + 60, `tooltip should follow the cursor (${firstTip.x} -> ${secondTip.x})`);
+    assert.ok(Math.abs(secondTip.x - firstTip.x) < 2,
+      `tooltip should stay where it appeared (${firstTip.x} -> ${secondTip.x})`);
     await page.mouse.move(4, 4);
 
     // Expande o cartão: cada gatilho tem seu cartão, sem botão de salvar.

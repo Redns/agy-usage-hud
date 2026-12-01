@@ -14,6 +14,8 @@ import {
   homeDir,
   latestConversationId,
   modelFor,
+  modelInfo,
+  parseDbTime,
   parseSteps,
   projectOf,
   promptTitle,
@@ -25,6 +27,7 @@ import {
   resolveContextWindow,
   splitModel,
   summaryFor,
+  taskIndex,
   transcriptPath,
 } from './metrics.mjs'
 
@@ -424,6 +427,35 @@ async function loadContextUsage(convId) {
   return value
 }
 
+// O mesmo frame do StreamAgentStateUpdates traz as tasks de `run_command`
+// assíncronas que o app mostra como "N tasks running". É a única fonte que
+// bate com a UI do Antigravity: o transcript registra o começo e o fim, mas
+// não sabe quais continuam vivas.
+function backgroundTaskList(update) {
+  const items = update?.backgroundTasksUpdate?.backgroundTasks
+  if (!Array.isArray(items)) return []
+  const list = []
+  for (const item of items) {
+    const snapshot = item?.taskSnapshot
+    if (!snapshot || typeof snapshot.taskId !== 'string') continue
+    const startedAt = typeof snapshot.startTime === 'string' && snapshot.startTime
+      ? snapshot.startTime
+      : item?.step?.metadata?.startedAt || item?.step?.metadata?.createdAt || null
+    const status = String(item?.step?.status || '').replace(/^CORTEX_STEP_STATUS_/, '').toLowerCase()
+    list.push({
+      id: snapshot.taskId,
+      tool: typeof snapshot.toolName === 'string' ? snapshot.toolName : null,
+      title: typeof snapshot.toolSummary === 'string' ? snapshot.toolSummary.trim() : null,
+      description: typeof snapshot.description === 'string' ? snapshot.description : null,
+      startedAt,
+      stepIndex: Number.isInteger(snapshot.stepIndex) ? snapshot.stepIndex : null,
+      logUri: typeof snapshot.logUri === 'string' ? snapshot.logUri : null,
+      status: status || 'running',
+    })
+  }
+  return list
+}
+
 // Percorre os candidatos porque o app pode ter mais de um Language Server vivo
 // e a porta muda a cada reinício; só troca a escolha quando um deles devolve o
 // contexto desta conversa.
@@ -456,25 +488,28 @@ async function readContextUsage(convId) {
         frame,
         csrf,
       )
-      const usage = JSON.parse(body)?.update?.contextWindowUsage
+      const update = JSON.parse(body)?.update
+      const usage = update?.contextWindowUsage
+      const tasks = backgroundTaskList(update)
       const toNum = value => (typeof value === 'string' && value.trim() !== '' ? Number(value) : value)
       const usedTokens = toNum(usage?.estimatedTokensUsed)
       const maxTokens = toNum(usage?.maxContextTokens)
-      if (
-        usage &&
+      const validUsage =
+        Boolean(usage) &&
         typeof usedTokens === 'number' &&
         Number.isFinite(usedTokens) &&
         usedTokens >= 0 &&
         typeof maxTokens === 'number' &&
         Number.isFinite(maxTokens) &&
         maxTokens > 0
-      ) {
+      if (validUsage || tasks.length > 0) {
         baseCache.base = base
         baseCache.at = Date.now()
         return {
-          tokens: usedTokens,
-          window: maxTokens,
-          groups: contextGroups(usage.tokenGroups),
+          tokens: validUsage ? usedTokens : null,
+          window: validUsage ? maxTokens : null,
+          groups: validUsage ? contextGroups(usage.tokenGroups) : [],
+          tasks,
         }
       }
     } catch {
@@ -632,10 +667,14 @@ async function computeMetrics(targetConvId, locale = 'pt-BR') {
   const raw = id ? modelFor(id) : null
   const reading = file ? contextFromSteps(parseSteps(readTail(file))) : contextFromSteps([])
   const live = id ? await fetchContextUsage(id) : null
-  const fallback = !live && file ? resolveContextWindow(raw, configuredWindowOptions()) : { window: null, source: null }
-  const tokens = live ? live.tokens : reading.tokens
-  const window = live ? live.window : fallback.window
-  const windowSource = live ? 'language-server' : fallback.source
+  const fallback = file ? resolveContextWindow(raw, configuredWindowOptions()) : { window: null, source: null }
+  // O frame pode trazer só as background tasks, sem contextWindowUsage: nesse
+  // caso o contexto continua vindo do transcript, sem virar null.
+  const liveTokens = live && typeof live.tokens === 'number' ? live.tokens : null
+  const liveWindow = live && typeof live.window === 'number' ? live.window : null
+  const tokens = liveTokens ?? reading.tokens
+  const window = liveWindow ?? fallback.window
+  const windowSource = liveWindow !== null ? 'language-server' : fallback.source
   const pct = contextPct(tokens, window)
   const summary = summaryFor(id)
   const [models, quotaSummaryData] = await Promise.all([modelConfigs(), quotaSummary()])
@@ -710,6 +749,72 @@ function subagentsFor(convId, parentWindow, locale = 'pt-BR') {
   return list
 }
 
+const RECENT_TASK_MS = 10 * 60_000
+
+function taskModel(raw, convId) {
+  const info = modelInfo(raw)
+  return info.name ? info : modelInfo(modelFor(convId))
+}
+
+// Tasks vivas vêm do Language Server (mesma lista da UI do app). O transcript
+// só entra para o modelo que disparou cada task, o título quando o snapshot não
+// traz um, e as que terminaram há pouco — assim o painel não inventa "running"
+// para task que o app já esqueceu.
+function tasksFor(convId, liveTasks, locale = 'pt-BR', now = Date.now()) {
+  const msg = getMessages(locale)
+  const index = convId ? taskIndex(convId) : new Map()
+  const seen = new Set()
+  const list = []
+
+  for (const liveTask of liveTasks) {
+    const meta = index.get(liveTask.id) ?? null
+    const startedAtMs = parseDbTime(liveTask.startedAt) ?? meta?.startedAtMs ?? null
+    list.push({
+      id: liveTask.id,
+      shortId: liveTask.id.split('/').pop() || liveTask.id,
+      title: liveTask.title || meta?.title || msg.taskFallback,
+      tool: liveTask.tool || 'run_command',
+      status: 'running',
+      startedAt: liveTask.startedAt || meta?.startedAt || null,
+      startedAtMs,
+      endedAt: null,
+      endedAtMs: null,
+      durationMs: startedAtMs === null ? null : Math.max(0, now - startedAtMs),
+      model: taskModel(meta?.model, convId),
+      logUri: liveTask.logUri,
+    })
+    seen.add(liveTask.id)
+  }
+
+  for (const meta of index.values()) {
+    if (seen.has(meta.id) || !meta.endedAtMs) continue
+    if (now - meta.endedAtMs > RECENT_TASK_MS) continue
+    list.push({
+      id: meta.id,
+      shortId: meta.id.split('/').pop() || meta.id,
+      title: meta.title || msg.taskFallback,
+      tool: 'run_command',
+      status: meta.status === 'cancelled' ? 'cancelled' : 'done',
+      startedAt: meta.startedAt,
+      startedAtMs: meta.startedAtMs,
+      endedAt: meta.endedAt,
+      endedAtMs: meta.endedAtMs,
+      durationMs:
+        meta.startedAtMs === null || meta.endedAtMs === null
+          ? null
+          : Math.max(0, meta.endedAtMs - meta.startedAtMs),
+      model: taskModel(meta.model, convId),
+      logUri: null,
+    })
+  }
+
+  list.sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'running' ? -1 : 1
+    return (b.endedAtMs ?? b.startedAtMs ?? 0) - (a.endedAtMs ?? a.startedAtMs ?? 0)
+  })
+  return list
+}
+
 async function computeActivity(targetConvId, locale = 'pt-BR') {
   const msg = getMessages(locale)
   const acts = getActivityTexts(locale)
@@ -725,6 +830,7 @@ async function computeActivity(targetConvId, locale = 'pt-BR') {
   const live = convId ? await fetchContextUsage(convId) : null
   const parentWindow = live?.window ?? (convId ? resolveContextWindow(modelFor(convId), configuredWindowOptions()).window : null)
   const subagents = subagentsFor(convId, parentWindow, locale)
+  const tasks = tasksFor(convId, live?.tasks ?? [], locale)
 
   if (model && subagents.length > 0) {
     const runningCount = subagents.filter(agent => agent.status === 'running').length
@@ -760,7 +866,14 @@ async function computeActivity(targetConvId, locale = 'pt-BR') {
     }
   }
 
-  return { ...snap, subagents }
+  // O agente fica ocioso enquanto as tasks rodam em segundo plano; o detalhe
+  // diz que elas existem, em vez de "aguardando sua próxima mensagem".
+  const runningTasks = tasks.filter(task => task.status === 'running').length
+  if (runningTasks > 0 && snap.kind === 'idle') {
+    snap = { ...snap, detail: msg.tasksActive(runningTasks) }
+  }
+
+  return { ...snap, subagents, tasks }
 }
 
 /* ---------------- servidor ---------------- */

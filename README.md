@@ -47,6 +47,7 @@ Screenshot of the interface with fictional data, in the Legacy Dark theme. It do
 - Context and the effective limit read from the Language Server, with a per-group breakdown and a colored bar.
 - Configured MCP tools, grouped by server, with each schema size.
 - Subagent tracking with the Overview tab name, task, activity and each one's context.
+- Background tasks: every async `run_command` the app counts as "N tasks running", with elapsed time, the model that launched it and its thinking level.
 - Stop a running subagent from the panel, with two-click confirmation, like the "Stop Subagent" button in the Overview tab.
 - Model quota with the **5-hour** and **weekly** windows; the card shows the active model's main window (5h for Gemini/Argon, weekly for Claude/GPT), with the other windows in a collapsible detail.
 - Colors, border and radius from the active Antigravity theme: the panel switches themes with the app and has no selector of its own.

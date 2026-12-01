@@ -15,6 +15,10 @@ import {
   quotaSummaryReading,
   resolveContextWindow,
   splitModel,
+  splitModelId,
+  modelInfo,
+  modelLabel,
+  taskIndex,
 } from '../sidecars/usage_hud/metrics.mjs'
 
 console.log('🧪 Métricas do AGY UsageHUD\n')
@@ -299,5 +303,64 @@ console.log('   ✓ Abrir o app de novo não revive a sessão anterior.')
   )
 }
 console.log('   ✓ Fallback de janela de contexto por modelo e overrides validados.')
+
+// 15. Modelo e esforço saem do id do transcript, não do rótulo da UI.
+{
+  assert.deepEqual(splitModelId('gemini-4-neon-xhigh'), {
+    id: 'gemini-4-neon-xhigh',
+    family: 'gemini-4-neon',
+    effort: 'xhigh',
+  })
+  assert.deepEqual(splitModelId('gemini-pro-orchestrator'), {
+    id: 'gemini-pro-orchestrator',
+    family: 'gemini-pro-orchestrator',
+    effort: null,
+  })
+  assert.equal(modelLabel('gemini-4-neon'), 'Gemini 4 Neon')
+  assert.equal(modelLabel('claude-opus-5-5'), 'Claude Opus 5.5')
+  assert.deepEqual(modelInfo('gemini-4-neon-xhigh'), { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon', effort: 'XHigh' })
+  assert.deepEqual(modelInfo('Claude Opus 5.5 (Medium)'), { id: null, name: 'Claude Opus 5.5', effort: 'Medium' })
+}
+console.log('   ✓ Id do modelo vira nome legível e esforço separado.')
+
+// 16. Task de background: começo, fim, modelo que a disparou e duração.
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-hud-tasks-'))
+  const previousProfile = process.env.USERPROFILE
+  const previousHome = process.env.HOME
+  process.env.USERPROFILE = home
+  process.env.HOME = home
+  const conv = 'aaaabbbb-cccc-dddd-eeee-ffff00001111'
+  const logs = path.join(home, '.gemini', 'antigravity', 'brain', conv, '.system_generated', 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  const steps = [
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T10:00:00Z', model: 'gemini-4-neon-xhigh' },
+    {
+      step_index: 2,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'RUNNING',
+      created_at: '2026-12-01T10:00:05Z',
+      content: `Tool is running as a background task with task id: ${conv}/task-2\nTask Description: python3 train.py --epochs 4`,
+    },
+    {
+      step_index: 3,
+      source: 'SYSTEM',
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: '2026-12-01T10:02:05Z',
+      content: `sender=${conv}/task-2 content=Task id "${conv}/task-2" finished with result: ok`,
+    },
+  ]
+  fs.writeFileSync(path.join(logs, 'transcript.jsonl'), steps.map(step => JSON.stringify(step)).join('\n') + '\n')
+  const task = taskIndex(conv).get(`${conv}/task-2`)
+  assert.equal(task.status, 'done', 'mensagem do sistema encerra a task')
+  assert.equal(task.model, 'gemini-4-neon-xhigh', 'modelo é o da resposta que disparou')
+  assert.equal(task.title, 'python3 train.py --epochs 4')
+  assert.equal(task.endedAtMs - task.startedAtMs, 120_000)
+  process.env.USERPROFILE = previousProfile
+  process.env.HOME = previousHome
+}
+console.log('   ✓ Task em segundo plano com tempo, modelo e esforço.')
 
 console.log('\n🎉 Métricas validadas.')

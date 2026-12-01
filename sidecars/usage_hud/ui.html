@@ -1414,6 +1414,62 @@
       opacity: 0.75;
     }
 
+    /* Tasks de `run_command` em segundo plano: tempo, modelo e esforço. */
+    .task-avatar {
+      width: 28px;
+      height: 28px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--hud-secondary);
+      color: var(--hud-text-muted);
+    }
+
+    .task-avatar .icon {
+      width: 14px;
+      height: 14px;
+    }
+
+    .agent-list li[data-status="running"] .task-avatar {
+      color: var(--hud-accent);
+    }
+
+    .task-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 3px;
+    }
+
+    .task-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 16px;
+      padding: 0 6px;
+      border-radius: 9999px;
+      background: var(--hud-secondary);
+      color: var(--hud-text-muted);
+      font-size: 10.5px;
+      line-height: 16px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .task-chip .icon {
+      width: 9px;
+      height: 9px;
+    }
+
+    .task-chip b {
+      font-weight: 500;
+    }
+
+    .task-chip.task-effort {
+      color: var(--hud-fg);
+    }
+
     .agent-actions {
       display: flex;
       align-items: center;
@@ -1840,7 +1896,8 @@
     }
 
     /* Dica de interação desenhada no tema do painel: o title nativo do sistema
-       destoa do restante da interface. O JS posiciona o balão no cursor. */
+       destoa do restante da interface. O JS posiciona o balão junto do cursor
+       no momento em que ele aparece e o deixa fixo até ser ocultado. */
     .hud-tooltip {
       position: fixed;
       top: 0;
@@ -2487,6 +2544,17 @@
         </div>
       </div>
     </section>
+
+    <section id="tasks" class="card subagents" aria-labelledby="tasks-summary" hidden>
+      <div class="card-head">
+        <h2 id="tasks-summary"><svg class="icon" aria-hidden="true">
+            <use href="#i-bolt" />
+          </svg><span id="tasks-heading-text">Tarefas</span><span class="badge" id="tasks-count">0</span></h2>
+        <button type="button" class="ghost-btn" id="toggle-tasks" aria-controls="task-list"
+          aria-expanded="true">Ocultar</button>
+      </div>
+      <ul id="task-list" class="agent-list task-list" aria-label="Tarefas em segundo plano"></ul>
+    </section>
   </div>
 
   <div class="hud-tooltip" id="hud-tooltip" role="tooltip" hidden></div>
@@ -2561,6 +2629,13 @@
         subSubagent: 'sub-subagente',
         subSubagentTitle: 'Subagente chamado por outro subagente',
         subagentFallback: 'Subagente',
+        tasksTitle: 'Tarefas',
+        tasksListAria: 'Tarefas em segundo plano',
+        tasksActiveTitle: (r, t) => `${r} de ${t} em execução`,
+        taskRunning: 'Em execução',
+        taskDone: 'Concluída',
+        taskCancelled: 'Cancelada',
+        taskFallback: 'Tarefa em segundo plano',
         processing: 'Processando',
         noActiveRun: 'Sem execução ativa',
         stopFailedNoConv: 'Falha ao parar: conversa não identificada',
@@ -2729,6 +2804,13 @@
         subSubagent: 'sub-subagent',
         subSubagentTitle: 'Subagent invoked by another subagent',
         subagentFallback: 'Subagent',
+        tasksTitle: 'Tasks',
+        tasksListAria: 'Background tasks',
+        tasksActiveTitle: (r, t) => `${r} of ${t} running`,
+        taskRunning: 'Running',
+        taskDone: 'Done',
+        taskCancelled: 'Cancelled',
+        taskFallback: 'Background task',
         processing: 'Processing',
         noActiveRun: 'No active run',
         stopFailedNoConv: 'Failed to stop: conversation not identified',
@@ -2897,6 +2979,13 @@
         subSubagent: '嵌套子代理',
         subSubagentTitle: '由另一个子代理调用的子代理',
         subagentFallback: '子代理',
+        tasksTitle: '任务',
+        tasksListAria: '后台任务',
+        tasksActiveTitle: (r, t) => `${r}/${t} 个运行中`,
+        taskRunning: '运行中',
+        taskDone: '已完成',
+        taskCancelled: '已取消',
+        taskFallback: '后台任务',
         processing: '处理中',
         noActiveRun: '无活动任务',
         stopFailedNoConv: '停止失败：未识别当前会话',
@@ -3061,9 +3150,11 @@
       }
     }
 
-    // Dica de interação: balão único posicionado no cursor (e não preso a um
-    // canto do cartão). Cartão recolhido mostra a dica em qualquer ponto dele;
-    // aberto, só no cabeçalho, para não cobrir o formulário.
+    // Dica de interação: balão único posicionado junto do cursor no instante
+    // em que aparece (e não preso a um canto do cartão); depois fica parado,
+    // mesmo que o cursor continue a se mover. Cartão recolhido mostra a dica
+    // em qualquer ponto dele; aberto, só no cabeçalho, para não cobrir o
+    // formulário.
     function setupTooltips() {
       const tip = document.getElementById('hud-tooltip');
       if (!tip) return;
@@ -3134,10 +3225,11 @@
         hide();
       });
 
+      // Só guarda a posição para o próximo show(): o balão já visível fica
+      // onde apareceu, mesmo que o cursor continue se movendo.
       document.addEventListener('pointermove', event => {
         x = event.clientX;
         y = event.clientY;
-        if (host && visible) place();
       }, { passive: true });
 
       document.addEventListener('pointerdown', hide, true);
@@ -3740,6 +3832,13 @@
       const toggleAgents = document.getElementById('toggle-agents');
       if (toggleAgents) toggleAgents.textContent = agentsCollapsed ? s.show : s.hide;
 
+      const tasksHeading = document.getElementById('tasks-heading-text');
+      if (tasksHeading) tasksHeading.textContent = s.tasksTitle;
+      document.getElementById('task-list')?.setAttribute('aria-label', s.tasksListAria);
+      const toggleTasks = document.getElementById('toggle-tasks');
+      if (toggleTasks) toggleTasks.textContent = tasksCollapsed ? s.show : s.hide;
+      syncTasksList();
+
       const timeTitle = document.getElementById('time-title-text');
       if (timeTitle) timeTitle.textContent = s.modelUsageTitle;
       document.getElementById('usage-ring-5h')?.setAttribute('aria-label', s.quotaRing5hAria);
@@ -3796,8 +3895,10 @@
     let pixelAsset = GOOGLE_ASSET;
     let colorFrames = [];
     let agentsCollapsed = false;
+    let tasksCollapsed = false;
     let currentConversationId = null;
     let activeSubagents = [];
+    let activeTasks = [];
     const cancelledAgents = new Set();
     let pendingStop = null;
     let pendingStopTimer = null;
@@ -3976,6 +4077,111 @@
       for (const oldRow of existingRows.values()) {
         rowReactions.delete(oldRow.dataset.agentId);
         oldRow.remove();
+      }
+    }
+
+    // Tasks de `run_command` em segundo plano: o app mostra "N tasks running";
+    // aqui cada linha traz tempo decorrido, modelo e esforço de quem disparou.
+    function formatTaskDuration(ms) {
+      if (!Number.isFinite(ms) || ms < 0) return '—';
+      const total = Math.round(ms / 1000);
+      if (total < 60) return `${total}s`;
+      const minutes = Math.floor(total / 60);
+      if (minutes < 60) return `${minutes}m ${String(total % 60).padStart(2, '0')}s`;
+      const hours = Math.floor(minutes / 60);
+      return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`;
+    }
+
+    function taskChip(icon, text, className = '') {
+      const chip = document.createElement('span');
+      chip.className = `task-chip${className ? ` ${className}` : ''}`;
+      if (icon) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'icon');
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', `#${icon}`);
+        svg.append(use);
+        chip.append(svg);
+      }
+      const label = document.createElement('b');
+      label.textContent = text;
+      chip.append(label);
+      return chip;
+    }
+
+    function syncTasksList() {
+      const s = t();
+      const section = document.getElementById('tasks');
+      const list = document.getElementById('task-list');
+      if (!section || !list) return;
+
+      if (!activeTasks || activeTasks.length === 0) {
+        section.hidden = true;
+        list.replaceChildren();
+        return;
+      }
+
+      section.hidden = false;
+      const toggle = document.getElementById('toggle-tasks');
+      if (toggle) {
+        toggle.textContent = tasksCollapsed ? s.show : s.hide;
+        toggle.setAttribute('aria-expanded', String(!tasksCollapsed));
+      }
+      list.hidden = tasksCollapsed;
+      const running = activeTasks.filter(task => task.status === 'running').length;
+      const count = document.getElementById('tasks-count');
+      count.textContent = running > 0 ? `${running}/${activeTasks.length}` : String(activeTasks.length);
+      count.title = s.tasksActiveTitle(running, activeTasks.length);
+
+      const frag = document.createDocumentFragment();
+      for (const task of activeTasks) {
+        const row = document.createElement('li');
+        row.dataset.taskId = String(task.id);
+        row.dataset.status = task.status === 'done' ? 'completed' : task.status;
+        row.dataset.startedMs = task.startedAtMs == null ? '' : String(task.startedAtMs);
+
+        const avatar = document.createElement('span');
+        avatar.className = 'task-avatar';
+        avatar.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>';
+        row.append(avatar);
+
+        const copy = document.createElement('div');
+        copy.className = 'agent-copy';
+
+        const title = document.createElement('strong');
+        const name = document.createElement('b');
+        name.textContent = task.title || s.taskFallback;
+        title.append(name);
+        copy.append(title);
+
+        const state = document.createElement('span');
+        state.textContent =
+          task.status === 'running' ? s.taskRunning : task.status === 'cancelled' ? s.taskCancelled : s.taskDone;
+        copy.append(state);
+
+        const meta = document.createElement('small');
+        meta.className = 'task-meta';
+        const elapsed = taskChip('i-clock', formatTaskDuration(task.durationMs));
+        elapsed.querySelector('b').className = 'task-elapsed';
+        meta.append(elapsed);
+        if (task.model?.name) meta.append(taskChip(null, task.model.name));
+        if (task.model?.effort) meta.append(taskChip(null, task.model.effort, 'task-effort'));
+        copy.append(meta);
+
+        row.append(copy);
+        row.title = [task.title, task.shortId, task.model?.name, task.model?.effort].filter(Boolean).join(' — ');
+        frag.append(row);
+      }
+      list.replaceChildren(frag);
+    }
+
+    function tickTaskDurations() {
+      for (const row of document.querySelectorAll('#task-list li[data-status="running"]')) {
+        const started = Number(row.dataset.startedMs);
+        const label = row.querySelector('.task-elapsed');
+        if (!label || !Number.isFinite(started) || started <= 0) continue;
+        label.textContent = formatTaskDuration(Date.now() - started);
       }
     }
 
@@ -4347,6 +4553,9 @@
         }
       }
       syncSubagentsList();
+
+      activeTasks = Array.isArray(data.tasks) ? data.tasks : [];
+      syncTasksList();
     }
 
     let lastContext = null;
@@ -4746,6 +4955,11 @@
         syncSubagentsList();
       });
 
+      document.getElementById('toggle-tasks').addEventListener('click', () => {
+        tasksCollapsed = !tasksCollapsed;
+        syncTasksList();
+      });
+
       document.getElementById('agent-list').addEventListener('click', event => {
         const row = event.target.closest('li');
         if (!row) return;
@@ -4797,6 +5011,8 @@
       // Polling de 5 s: acompanha a sessão sem martelar o host.
       await fetchStats();
       setInterval(fetchStats, 5000);
+      // O tempo das tasks corre a cada segundo entre um poll e outro.
+      setInterval(tickTaskDurations, 1000);
     }
 
     init();

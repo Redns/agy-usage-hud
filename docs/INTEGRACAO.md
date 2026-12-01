@@ -2,6 +2,15 @@
 
 Documento técnico de referência sobre a integração do painel com os eventos reais do Antigravity e o histórico de cada versão.
 
+## 1.4.2 — tasks de background no painel — 2026-12-01
+
+- **Sintoma:** o app mostrava "3 tasks running" na conversa e o painel ficava em *À disposição*, sem lista nenhuma. As tasks de `run_command` assíncronas não são subagentes: não têm conversa filha, então `childrenOf`/`childInfo` nunca as viam.
+- **Fonte viva:** o primeiro frame de `StreamAgentStateUpdates` traz `backgroundTasksUpdate.backgroundTasks` com `taskId`, `toolSummary`, `startTime`, `stepIndex`, `logUri` e o `status` do step. É a mesma lista que a UI do app usa; o painel deixou de inferir "running" pelo transcript.
+- **Fonte do modelo:** o snapshot da task não traz modelo. O painel lê o transcript do pai (`taskIndex`, leitura incremental por offset) e guarda o último `PLANNER_RESPONSE.model` antes do começo de cada task — é o modelo que disparou o `run_command`. O id (`gemini-4-neon-xhigh`) vira nome + esforço (`Gemini 4 Neon`, `XHigh`).
+- **Tempo:** `startTime` do Language Server (precisão de nanossegundos) para as vivas; `created_at` do começo e da mensagem `finished with result` para as encerradas. Tasks terminadas nos últimos 10 minutos continuam na lista para o resultado não sumir de imediato.
+- **Interface:** cartão **Tarefas** com `running/total`, título, estado e chips de tempo decorrido (atualizado a cada 1 s), modelo e esforço. Sem tasks, o cartão fica oculto. Com tasks rodando e o agente ocioso, o detalhe do Sparky passa a "N tarefas em segundo plano".
+- **Verificação:** `npm test` (13 testes) e integração 16/16. Contra o Language Server real em 2026-12-01, `/api/activity` devolveu exatamente as 3 tasks que o app mostrava (`task-3029`, `task-3036`, `task-3049`), todas `Gemini 4 Neon / XHigh`.
+
 ## 1.4.1 — robustez do sidecar e leitura de logs — 2026-12-01
 
 - **Crash por Host inválido:** o roteador montava a URL com `req.headers.host`; um `Host: bad host` lançava `ERR_INVALID_URL` dentro de um handler async e derrubava o processo. A URL agora usa base fixa `http://127.0.0.1`, entradas inválidas recebem 400 e qualquer rejeição de rota vira 500 sem matar o sidecar.

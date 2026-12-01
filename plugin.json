@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "usage-hud",
   "displayName": "AGY - UsageHUD",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Side panel for the Antigravity App: token usage, the real context window, subagents and model quota, read live from the Language Server.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

@@ -44,6 +44,7 @@ Captura da interface com dados fictícios, no tema Legacy Dark. Não representa 
 - Contexto e limite efetivo lidos do Language Server, com detalhamento por grupo e barra colorida.
 - Ferramentas MCP configuradas, agrupadas por servidor, com o tamanho do schema.
 - Acompanhamento dos subagentes com o nome da aba Overview, tarefa, atividade e o contexto de cada um.
+- Tasks em segundo plano: cada `run_command` assíncrono que o app conta como "N tasks running", com tempo decorrido, modelo que disparou e nível de esforço.
 - Parar um subagente em execução pelo painel, com confirmação em dois cliques, como o botão "Stop Subagent" da aba Overview.
 - Cota do modelo com as janelas de **5 horas** e **semanal**; o cartão mostra a janela principal do modelo ativo (5h para Gemini/Argon, semanal para Claude/GPT), com as demais no detalhe recolhível.
 - Cores, borda e raio do tema ativo do Antigravity: o painel muda de tema junto com o app, sem seletor próprio.

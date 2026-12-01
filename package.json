@@ -1,6 +1,6 @@
 {
   "name": "agy-usage-hud",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "type": "module",
   "description": "Antigravity side panel for token usage, context window, subagents and model quota",

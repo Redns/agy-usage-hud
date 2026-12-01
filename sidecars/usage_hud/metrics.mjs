@@ -240,6 +240,47 @@ export function splitModel(raw) {
   return { name: match?.[1]?.trim() || raw, effort: match?.[2]?.trim() || null }
 }
 
+// O transcript grava o modelo como id (`gemini-4-neon-high`), com o nível de
+// raciocínio no último segmento. O painel mostra o nome legível e o esforço
+// separado, igual à troca de modelo que o app registra no começo da conversa.
+const EFFORT_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+const EFFORT_LABELS = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }
+const MODEL_TOKEN_LABELS = { gpt: 'GPT', oss: 'OSS', ai: 'AI' }
+
+export function splitModelId(raw) {
+  const id = typeof raw === 'string' ? raw.trim() : ''
+  if (!id) return { id: null, family: null, effort: null }
+  const parts = id.split('-').filter(Boolean)
+  const tail = parts.at(-1)?.toLowerCase()
+  const effort = parts.length > 1 && EFFORT_LEVELS.has(tail) ? tail : null
+  if (effort) parts.pop()
+  return { id, family: parts.join('-') || null, effort }
+}
+
+export function modelLabel(family) {
+  if (typeof family !== 'string' || !family) return null
+  const tokens = family.split('-').filter(Boolean)
+  const versions = []
+  while (tokens.length > 1 && /^\d+$/.test(tokens.at(-1))) versions.unshift(tokens.pop())
+  const words = tokens.map(token => {
+    if (/^\d+(\.\d+)?$/.test(token)) return token
+    return MODEL_TOKEN_LABELS[token] ?? token.charAt(0).toUpperCase() + token.slice(1)
+  })
+  const base = words.join(' ')
+  return versions.length > 0 ? `${base} ${versions.join('.')}` : base
+}
+
+export function modelInfo(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : ''
+  if (!text) return { id: null, name: null, effort: null }
+  if (text.includes('(')) {
+    const { name, effort } = splitModel(text)
+    return { id: null, name, effort }
+  }
+  const { id, family, effort } = splitModelId(text)
+  return { id, name: modelLabel(family), effort: effort ? EFFORT_LABELS[effort] ?? effort : null }
+}
+
 // O prompt real de cada turno é input_tokens + cache_read_tokens. output_tokens
 // é o que foi gerado e só entra no prompt do turno seguinte; somá-lo aqui
 // inflava o contexto.
@@ -508,6 +549,148 @@ export function childInfo(row, parentWindow, now = Date.now(), locale = 'pt-BR')
       window: parentWindow,
     },
   }
+}
+
+/* ---------------- tarefas em segundo plano ---------------- */
+
+// `run_command` com execução assíncrona vira uma task do app
+// (`<conv>/task-<step>`). O transcript do pai registra o começo ("Tool is
+// running as a background task"), o fim (mensagem do sistema com "finished
+// with result") e o cancelamento. O modelo é o da resposta que disparou a
+// task, guardada no último PLANNER_RESPONSE antes do começo.
+const TASK_START = 'Tool is running as a background task with task id:'
+const TASK_FINISH = 'finished with result'
+const TASK_CANCEL = 'cancelled.'
+const TASK_INDEX_LIMIT = 400
+const taskIndexCache = new Map()
+
+function newTaskIndex(file) {
+  return { file, offset: 0, remainder: '', lastModel: null, tasks: new Map() }
+}
+
+function taskTitle(description) {
+  let line = String(description || '').split('\n').map(part => part.trim()).find(Boolean) || ''
+  line = line.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, '')
+  line = line.replace(/^(?:cd\s+[^&]+&&\s*)+/i, '')
+  line = line.replace(/^(?:bash|sh)\s+-c\s+/, '')
+  if (/^(?:python3?|node)\s*-?\s*<</.test(line)) line = `${line.split(/\s*<</)[0]} (script)`
+  return sanitizeText(line, 72)
+}
+
+function taskTimeMs(value) {
+  if (typeof value !== 'string' || !value) return null
+  const parsed = parseDbTime(value) ?? Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function rememberTask(state, step, content) {
+  const rest = content.slice(content.indexOf(TASK_START) + TASK_START.length).trim()
+  const id = rest.split(/[\s|]/)[0]
+  if (!id || state.tasks.has(id)) return
+  const description = /Task Description:\s*([\s\S]*)$/.exec(content)?.[1]?.trim() || ''
+  const startedAt = typeof step.created_at === 'string' ? step.created_at : null
+  state.tasks.set(id, {
+    id,
+    stepIndex: Number.isInteger(step.step_index) ? step.step_index : null,
+    startedAt,
+    startedAtMs: taskTimeMs(startedAt),
+    endedAt: null,
+    endedAtMs: null,
+    status: 'running',
+    title: taskTitle(description),
+    description,
+    model: state.lastModel,
+  })
+}
+
+function ingestTaskLine(line, state) {
+  if (!line) return
+  if (line.includes('PLANNER_RESPONSE')) {
+    const match = /^\{"step_index":\d+,"source":"[A-Z_]*","type":"PLANNER_RESPONSE"[^}]*?"model":"([^"]+)"/.exec(line)
+    if (match) state.lastModel = match[1]
+  }
+  if (!line.includes(TASK_START) && !line.includes(TASK_FINISH) && !line.includes(TASK_CANCEL)) return
+
+  let step
+  try {
+    step = JSON.parse(line)
+  } catch {
+    return
+  }
+  const content = typeof step.content === 'string' ? step.content : ''
+  if (!content) return
+
+  if (content.includes(TASK_START)) {
+    rememberTask(state, step, content)
+    return
+  }
+
+  const endedAt = typeof step.created_at === 'string' ? step.created_at : null
+  const endedAtMs = taskTimeMs(endedAt)
+  if (content.includes(TASK_FINISH)) {
+    const id = /sender=([^\s]+)/.exec(content)?.[1] ?? /Task id "([^"]+)"/.exec(content)?.[1]
+    const task = id ? state.tasks.get(id) : null
+    if (task && !task.endedAtMs) {
+      task.status = 'done'
+      task.endedAt = endedAt
+      task.endedAtMs = endedAtMs
+    }
+    return
+  }
+
+  const cancelled = /Task "([^"]+)" cancelled\./.exec(content)?.[1]
+  const task = cancelled ? state.tasks.get(cancelled) : null
+  if (task && !task.endedAtMs) {
+    task.status = 'cancelled'
+    task.endedAt = endedAt
+    task.endedAtMs = endedAtMs
+  }
+}
+
+// Leitura incremental: cada poll só consome o que o transcript cresceu, então
+// uma conversa de vários MB não é relida a cada 5 s.
+export function taskIndex(convId) {
+  if (!convId) return new Map()
+  const file = transcriptPath(convId)
+  if (!file) return new Map()
+  let state = taskIndexCache.get(convId)
+  if (!state || state.file !== file) {
+    state = newTaskIndex(file)
+    taskIndexCache.set(convId, state)
+  }
+
+  let stat
+  try {
+    stat = fs.statSync(file)
+  } catch {
+    return state.tasks
+  }
+  if (stat.size < state.offset) {
+    state = newTaskIndex(file)
+    taskIndexCache.set(convId, state)
+  }
+  if (stat.size === state.offset) return state.tasks
+
+  let text
+  try {
+    text = state.remainder + readRange(file, state.offset, stat.size - state.offset)
+    state.offset = stat.size
+  } catch {
+    return state.tasks
+  }
+
+  const lines = text.split('\n')
+  state.remainder = lines.pop() ?? ''
+  for (const line of lines) ingestTaskLine(line, state)
+
+  // Conversas longas acumulam centenas de tasks; o painel só usa as recentes.
+  if (state.tasks.size > TASK_INDEX_LIMIT) {
+    const keep = [...state.tasks.values()]
+      .sort((a, b) => (b.startedAtMs ?? 0) - (a.startedAtMs ?? 0))
+      .slice(0, TASK_INDEX_LIMIT)
+    state.tasks = new Map(keep.map(task => [task.id, task]))
+  }
+  return state.tasks
 }
 
 export function formatReset(reset, now = Date.now(), locale = 'pt-BR') {
