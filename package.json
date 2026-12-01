@@ -1,0 +1,16 @@
+{
+  "name": "agy-usage-hud",
+  "version": "1.4.1",
+  "private": true,
+  "type": "module",
+  "description": "Antigravity side panel for token usage, context window, subagents and model quota",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/metrics.test.mjs test/integration.test.mjs test/scheduled-chat.test.mjs test/deploy.test.mjs",
+    "test:ui": "node test/ui.test.cjs && node test/scheduled-chat-ui.test.cjs",
+    "deploy:check": "node scripts/deploy-plugin.mjs --check"
+  }
+}
