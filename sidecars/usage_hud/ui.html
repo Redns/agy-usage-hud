@@ -1435,14 +1435,16 @@
       color: var(--hud-accent);
     }
 
-    .task-meta {
+    /* `.agent-copy span/small` vence por especificidade: o seletor composto
+       devolve o chip em linha, senão cada um vira um bloco de largura cheia. */
+    .agent-copy .task-meta {
       display: flex;
       flex-wrap: wrap;
       gap: 4px;
       margin-top: 3px;
     }
 
-    .task-chip {
+    .agent-copy .task-chip {
       display: inline-flex;
       align-items: center;
       gap: 3px;
@@ -1457,17 +1459,60 @@
       white-space: nowrap;
     }
 
-    .task-chip .icon {
+    .agent-copy .task-chip .icon {
       width: 9px;
       height: 9px;
     }
 
-    .task-chip b {
+    .agent-copy .task-chip b {
       font-weight: 500;
     }
 
-    .task-chip.task-effort {
+    .agent-copy .task-chip.task-effort {
       color: var(--hud-fg);
+    }
+
+    /* Cabeçalho clicável: o texto "Ocultar" saiu, o chevron indica o estado. */
+    #tasks-head {
+      cursor: pointer;
+      user-select: none;
+      outline: none;
+    }
+
+    #tasks-head:hover h2 {
+      color: var(--hud-fg);
+    }
+
+    #tasks-head:focus-visible {
+      outline: 2px solid var(--hud-accent);
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
+
+    /* Barra de rolagem no tema do painel: fina, sem setas e sem trilho. Só as
+       regras webkit: definir scrollbar-width/color faria o Chromium ignorá-las. */
+    .agent-list::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .agent-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .agent-list::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--hud-text-muted) 45%, transparent);
+      background-clip: content-box;
+    }
+
+    .agent-list::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--hud-text-muted) 70%, transparent);
+      background-clip: content-box;
+    }
+
+    .agent-list::-webkit-scrollbar-button {
+      display: none;
     }
 
     .agent-actions {
@@ -2546,12 +2591,14 @@
     </section>
 
     <section id="tasks" class="card subagents" aria-labelledby="tasks-summary" hidden>
-      <div class="card-head">
+      <div class="card-head" id="tasks-head" role="button" tabindex="0" aria-expanded="true"
+        aria-controls="task-list">
         <h2 id="tasks-summary"><svg class="icon" aria-hidden="true">
             <use href="#i-bolt" />
           </svg><span id="tasks-heading-text">Tarefas</span><span class="badge" id="tasks-count">0</span></h2>
-        <button type="button" class="ghost-btn" id="toggle-tasks" aria-controls="task-list"
-          aria-expanded="true">Ocultar</button>
+        <svg class="icon chevron" aria-hidden="true">
+          <use href="#i-chevron" />
+        </svg>
       </div>
       <ul id="task-list" class="agent-list task-list" aria-label="Tarefas em segundo plano"></ul>
     </section>
@@ -3835,8 +3882,6 @@
       const tasksHeading = document.getElementById('tasks-heading-text');
       if (tasksHeading) tasksHeading.textContent = s.tasksTitle;
       document.getElementById('task-list')?.setAttribute('aria-label', s.tasksListAria);
-      const toggleTasks = document.getElementById('toggle-tasks');
-      if (toggleTasks) toggleTasks.textContent = tasksCollapsed ? s.show : s.hide;
       syncTasksList();
 
       const timeTitle = document.getElementById('time-title-text');
@@ -4123,11 +4168,8 @@
       }
 
       section.hidden = false;
-      const toggle = document.getElementById('toggle-tasks');
-      if (toggle) {
-        toggle.textContent = tasksCollapsed ? s.show : s.hide;
-        toggle.setAttribute('aria-expanded', String(!tasksCollapsed));
-      }
+      const head = document.getElementById('tasks-head');
+      if (head) head.setAttribute('aria-expanded', String(!tasksCollapsed));
       list.hidden = tasksCollapsed;
       const running = activeTasks.filter(task => task.status === 'running').length;
       const count = document.getElementById('tasks-count');
@@ -4955,9 +4997,16 @@
         syncSubagentsList();
       });
 
-      document.getElementById('toggle-tasks').addEventListener('click', () => {
+      const tasksHead = document.getElementById('tasks-head');
+      const toggleTasks = () => {
         tasksCollapsed = !tasksCollapsed;
         syncTasksList();
+      };
+      tasksHead.addEventListener('click', toggleTasks);
+      tasksHead.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        toggleTasks();
       });
 
       document.getElementById('agent-list').addEventListener('click', event => {
