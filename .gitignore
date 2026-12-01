@@ -9,3 +9,4 @@ Thumbs.db
 server_info.json
 activity-state.json
 *.tmp
+.workbuddy-ai/

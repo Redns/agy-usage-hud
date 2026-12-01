@@ -1018,6 +1018,7 @@
       --hud-text-muted: color-mix(in srgb, var(--hud-muted-fg) 70%, var(--hud-fg));
       --hud-track: color-mix(in srgb, var(--hud-fg) 10%, transparent);
       --hud-hover: color-mix(in srgb, var(--hud-fg) 7%, transparent);
+      --hud-surface-low: color-mix(in srgb, var(--hud-fg) 4%, var(--hud-card));
       font-family: var(--hud-font);
       font-synthesis: none;
       font-size: 16px;
@@ -1828,45 +1829,433 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .schedule-settings > summary {
+    /* Conversas programadas: mesmo desenho dos cartões de métrica. */
+    .schedule-panel {
       cursor: pointer;
-      padding: 12px 14px;
-      font-weight: 600;
     }
 
-    #schedule-form {
-      display: grid;
+    .schedule-panel:focus-visible {
+      outline: 2px solid var(--hud-accent);
+      outline-offset: 2px;
+    }
+
+    /* Dica de interação desenhada no tema do painel: o title nativo do sistema
+       destoa do restante da interface. O JS posiciona o balão no cursor. */
+    .hud-tooltip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 100;
+      max-width: 240px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--hud-fg);
+      color: var(--hud-bg);
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.45;
+      text-align: left;
+      box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .hud-tooltip[data-visible="true"] {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .schedule-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 10px;
-      padding: 0 14px 14px;
+      min-height: 34px;
     }
 
-    #schedule-fields, .schedule-retry {
+    /* Tempo até o próximo disparo: mesmo desenho da contagem do cartão de cota. */
+    .schedule-time {
+      flex: none;
+    }
+
+    /* Sem selo no cabeçalho: a própria contagem informa se está ativo. */
+    .schedule-off {
+      font-size: 22px;
+      font-weight: 400;
+      line-height: 1.25;
+      letter-spacing: -0.3px;
+      color: var(--hud-text-muted);
+      white-space: nowrap;
+    }
+
+    .schedule-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .schedule-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 9999px;
+      background: var(--hud-secondary);
+      color: var(--hud-fg);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .schedule-chip::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--hud-accent);
+    }
+
+    .schedule-chip[data-enabled="false"] {
+      color: var(--hud-text-muted);
+    }
+
+    .schedule-chip[data-enabled="false"]::before {
+      background: var(--hud-text-muted);
+      opacity: 0.6;
+    }
+
+    .schedule-chip.is-reset::before {
+      border-radius: 2px;
+    }
+
+    .schedule-detail {
       display: grid;
-      gap: 10px;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hud-border);
+      cursor: default;
     }
 
-    .schedule-retry {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+    .schedule-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 24px;
     }
 
-    #schedule-form label:not(.schedule-enable) {
+    .schedule-master {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      flex: none;
+    }
+
+    .schedule-master input {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--hud-accent);
+    }
+
+    .schedule-status {
+      margin-left: auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11.5px;
+      color: var(--hud-text-muted);
+    }
+
+    .schedule-empty {
+      grid-column: 1 / -1;
+      padding: 12px 10px;
+      border: 1px dashed var(--hud-border);
+      border-radius: 10px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--hud-text-muted);
+    }
+
+    .trigger-card {
+      display: grid;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--hud-fg) 3%, var(--hud-card));
+    }
+
+    @media (min-width: 560px) {
+      .schedule-trigger-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+    }
+
+    .trigger-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .trigger-icon {
+      width: 20px;
+      height: 20px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      background: var(--hud-secondary);
+      color: var(--hud-text-muted);
+    }
+
+    .trigger-icon .icon {
+      width: 12px;
+      height: 12px;
+    }
+
+    .trigger-titles {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .trigger-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .trigger-sub {
+      font-size: 11.5px;
+      color: var(--hud-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .trigger-switch {
+      position: relative;
+      width: 26px;
+      height: 15px;
+      flex: none;
+    }
+
+    .trigger-switch input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .trigger-switch-track {
+      display: flex;
+      align-items: center;
+      box-sizing: border-box;
+      width: 26px;
+      height: 15px;
+      padding: 2px;
+      border-radius: 9999px;
+      background: var(--hud-track);
+      transition: background 0.15s;
+      pointer-events: none;
+    }
+
+    .trigger-switch-track::after {
+      content: '';
+      width: 11px;
+      height: 11px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--hud-fg);
+      opacity: 0.65;
+      transition: transform 0.15s, background 0.15s, opacity 0.15s;
+    }
+
+    .trigger-switch input:checked+.trigger-switch-track {
+      background: var(--hud-accent);
+    }
+
+    .trigger-switch input:checked+.trigger-switch-track::after {
+      transform: translateX(11px);
+      background: #ffffff;
+      opacity: 1;
+    }
+
+    .trigger-switch input:focus-visible+.trigger-switch-track {
+      outline: 2px solid var(--hud-accent);
+      outline-offset: 2px;
+    }
+
+    .trigger-fields {
+      display: grid;
+      gap: 6px;
+    }
+
+    .schedule-shared-body label {
       display: grid;
       gap: 4px;
+      font-size: 12px;
     }
 
-    #schedule-form :is(input:not([type=checkbox]), select, textarea) {
+    .trigger-field {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      font-size: 11.5px;
+      color: var(--hud-text-muted);
+    }
+
+    .trigger-field>span {
+      flex: none;
+    }
+
+    .trigger-field>input {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      height: 26px;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+
+    .trigger-fields :is(input:not([type=checkbox]), select, textarea),
+    .schedule-shared-body :is(input:not([type=checkbox]), select, textarea) {
       box-sizing: border-box;
       width: 100%;
       padding: 6px 8px;
       border: 1px solid var(--hud-border);
       border-radius: 6px;
-      background: var(--hud-surface-low);
+      background: var(--hud-card);
       color: inherit;
       font: inherit;
+      font-size: 12.5px;
     }
 
-    #schedule-form textarea { resize: vertical; }
-    #schedule-form .ghost-btn { justify-self: start; }
+    .trigger-fields textarea,
+    .schedule-shared-body textarea {
+      resize: vertical;
+    }
+
+    .trigger-fields :is(input:not([type=checkbox]), textarea):focus-visible,
+    .schedule-shared-body :is(input:not([type=checkbox]), textarea):focus-visible {
+      outline: 2px solid var(--hud-accent);
+      outline-offset: 1px;
+    }
+
+    .trigger-windows {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+    }
+
+    .trigger-window {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+    }
+
+    .trigger-window input {
+      width: 13px;
+      height: 13px;
+      margin: 0;
+      accent-color: var(--hud-accent);
+    }
+
+    .schedule-add {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .schedule-add .ghost-btn {
+      height: 26px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--hud-secondary);
+      color: var(--hud-fg);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .schedule-add .ghost-btn:hover:not(:disabled) {
+      background: var(--hud-hover);
+    }
+
+    .schedule-shared {
+      padding-top: 8px;
+      border-top: 1px solid var(--hud-border);
+    }
+
+    .schedule-shared>summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--hud-text-muted);
+      list-style: none;
+    }
+
+    .schedule-shared>summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .schedule-shared>summary::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      flex: none;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(-45deg);
+      transition: transform 0.18s;
+    }
+
+    .schedule-shared[open]>summary::before {
+      transform: rotate(45deg);
+    }
+
+    .schedule-shared-body {
+      display: grid;
+      gap: 14px;
+      padding-top: 10px;
+    }
+
+    .schedule-retry {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+    }
+
+    /* Linha de ajuste no estilo Fluent: texto à esquerda, interruptor à direita. */
+    .schedule-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 22px;
+      font-size: 12px;
+    }
 
     .mcp-empty {
       font-size: 12px;
@@ -1897,6 +2286,16 @@
     </symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24">
       <path d="m9 6 6 6-6 6" />
+    </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M8 3.5v3M16 3.5v3M3.5 9.5h17M8.5 13.5h2M13.5 13.5h2M8.5 17h2" />
+    </symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24">
+      <path d="M13.2 3 6 13.2h5L10.8 21 18 10.8h-5z" />
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7" />
     </symbol>
   </svg>
 
@@ -1974,8 +2373,8 @@
       </section>
 
       <section aria-labelledby="context-title" class="card metric-panel context-panel" id="context-card" role="button"
-        tabindex="0" aria-expanded="false" aria-controls="context-detail" title="Ver detalhes do contexto">
-        <div class="card-head">
+        tabindex="0" aria-expanded="false" aria-controls="context-detail">
+        <div class="card-head hud-tip" id="context-head" data-tip="Ver detalhes do contexto">
           <h2 id="context-title"><svg class="icon" aria-hidden="true">
               <use href="#i-context" />
             </svg><span id="context-title-text">Contexto</span></h2>
@@ -2011,45 +2410,86 @@
         </div>
       </section>
     </div>
-    <details class="card schedule-settings" id="schedule-settings">
-      <summary data-schedule-text="title"></summary>
-      <form id="schedule-form">
-        <fieldset id="schedule-fields" disabled style="border: 0; margin: 0; padding: 0; min-width: 0;">
-          <label class="schedule-enable"><input type="checkbox" name="enabled"> <span data-schedule-text="enable"></span></label>
-          <label><span data-schedule-text="trigger"></span>
-            <select name="mode">
-              <option value="daily" data-schedule-text="daily"></option>
-              <option value="reset" data-schedule-text="reset"></option>
-            </select>
-          </label>
-          <div id="schedule-daily">
-            <label><span data-schedule-text="times"></span>
-              <input name="times" placeholder="09:00, 13:00" aria-describedby="schedule-times-hint">
-            </label>
-            <p id="schedule-times-hint" class="context-note" data-schedule-text="timesHint"></p>
+    <section aria-labelledby="schedule-title" class="card metric-panel schedule-panel" id="schedule-card" role="button"
+      tabindex="0" aria-expanded="false" aria-controls="schedule-detail">
+      <div class="card-head hud-tip" id="schedule-head" data-tip="Ver conversas programadas">
+        <h2 id="schedule-title"><svg class="icon" aria-hidden="true">
+            <use href="#i-calendar" />
+          </svg><span id="schedule-title-text" data-schedule-text="title">Conversas programadas</span></h2>
+        <svg class="icon chevron" aria-hidden="true">
+          <use href="#i-chevron" />
+        </svg>
+      </div>
+      <div class="metric-body">
+        <div class="schedule-summary">
+          <span class="schedule-off" id="schedule-off" hidden>Desativado</span>
+          <div aria-label="Tempo até o próximo disparo" class="time-value schedule-time" id="schedule-countdown">
+            <span id="schedule-cd-h">--<span class="time-unit">h</span></span>
+            <span id="schedule-cd-m">--<span class="time-unit">m</span></span>
+            <span class="seconds" id="schedule-cd-s">--<span>s</span></span>
           </div>
-          <label><span data-schedule-text="timeZone"></span>
-            <input name="timeZone" placeholder="Asia/Shanghai" required>
-          </label>
-          <label><span data-schedule-text="prompt"></span>
-            <textarea name="prompt" rows="2" maxlength="4000" aria-describedby="schedule-prompt-hint"></textarea>
-          </label>
-          <p id="schedule-prompt-hint" class="context-note" data-schedule-text="promptHint"></p>
-          <div class="schedule-retry">
-            <label><span data-schedule-text="maxRetries"></span>
-              <input type="number" name="maxRetries" min="0" max="20" required>
-            </label>
-            <label><span data-schedule-text="retryDelay"></span>
-              <input type="number" name="retryDelaySeconds" min="1" max="86400" required>
-            </label>
+          <div class="schedule-chips" id="schedule-chips"></div>
+        </div>
+        <div class="card-foot">
+          <span data-schedule-text="lastCaption"></span>
+          <strong id="schedule-last-value">—</strong>
+        </div>
+
+        <div id="schedule-detail" class="schedule-detail" hidden>
+          <div class="schedule-toolbar">
+            <label class="schedule-master"><input type="checkbox" id="schedule-enabled"> <span
+                data-schedule-text="enable"></span></label>
+            <span class="schedule-status" id="schedule-status" role="status"></span>
           </div>
-          <p class="context-note" data-schedule-text="hint"></p>
-          <button type="submit" class="ghost-btn" data-schedule-text="save"></button>
-        </fieldset>
-        <p class="context-note" id="schedule-status" role="status"></p>
-      </form>
-    </details>
+          <div id="schedule-trigger-list" class="schedule-trigger-list"></div>
+          <div class="schedule-add">
+            <button type="button" class="ghost-btn" id="schedule-add-daily" data-schedule-text="addDaily"></button>
+            <button type="button" class="ghost-btn" id="schedule-add-reset" data-schedule-text="addReset"></button>
+          </div>
+          <details class="schedule-shared" id="schedule-shared">
+            <summary data-schedule-text="sharedTitle"></summary>
+            <div class="schedule-shared-body">
+              <div class="schedule-row">
+                <span data-schedule-text="onlyWhenIdle" id="schedule-idle-label"></span>
+                <label class="trigger-switch">
+                  <input type="checkbox" name="onlyWhenIdle" aria-labelledby="schedule-idle-label">
+                  <span class="trigger-switch-track"></span>
+                </label>
+              </div>
+              <label><span data-schedule-text="idleMinutes"></span>
+                <input type="number" name="idleMinutes" min="1" max="120" required
+                  data-schedule-placeholder="idleHint">
+              </label>
+              <div class="schedule-row">
+                <span data-schedule-text="onlyWhenFresh" id="schedule-fresh-label"></span>
+                <label class="trigger-switch">
+                  <input type="checkbox" name="onlyWhenFresh" aria-labelledby="schedule-fresh-label">
+                  <span class="trigger-switch-track"></span>
+                </label>
+              </div>
+              <label><span data-schedule-text="timeZone"></span>
+                <input name="timeZone" placeholder="Asia/Shanghai" autocomplete="off" required>
+              </label>
+              <label><span data-schedule-text="prompt"></span>
+                <textarea name="prompt" rows="2" maxlength="4000"
+                  data-schedule-placeholder="promptHint"></textarea>
+              </label>
+              <div class="schedule-retry">
+                <label><span data-schedule-text="maxRetries"></span>
+                  <input type="number" name="maxRetries" min="0" max="20" required>
+                </label>
+                <label><span data-schedule-text="retryDelay"></span>
+                  <input type="number" name="retryDelaySeconds" min="1" max="86400" required>
+                </label>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
   </div>
+
+  <div class="hud-tooltip" id="hud-tooltip" role="tooltip" hidden></div>
 
   <script src="/preload.js"></script>
   <script>
@@ -2058,19 +2498,39 @@
     const I18N = {
       'pt-BR': {
         schedule: {
-          title: 'Conversas programadas', enable: 'Ativar conversas programadas', trigger: 'Gatilho',
-          daily: 'Horários diários', reset: 'Após a renovação da cota Gemini (5h ou semanal)',
-          times: 'Horários (HH:MM)', timesHint: 'Separe os horários com vírgulas.', timeZone: 'Fuso horário (IANA)',
-          prompt: 'Prompt personalizado', promptHint: 'Deixe em branco para usar uma mensagem curta aleatória.',
+          title: 'Conversas programadas', viewDetails: 'Ver conversas programadas',
+          hideDetails: 'Ocultar conversas programadas',
+          nextCaption: 'Próximo disparo', countdownAria: 'Tempo até o próximo disparo', lastCaption: 'Última execução',
+          today: 'hoje', tomorrow: 'amanhã', never: 'Ainda não executou', noNext: 'Sem plano',
+          closed: 'Desativado',
+          enable: 'Ativar conversas programadas', sharedTitle: 'Ajustes gerais',
+          onlyWhenIdle: 'Só quando o usuário estiver ocioso',
+          idleMinutes: 'Janela de inatividade (min)',
+          idleHint: 'Com atividade recente no app ou no painel, o disparo é ignorado.',
+          onlyWhenFresh: 'Só antes da contagem de 5h começar',
+          timeZone: 'Fuso horário (IANA)', prompt: 'Prompt personalizado',
+          promptHint: 'Deixe em branco para usar uma mensagem curta aleatória.',
           maxRetries: 'Máximo de novas tentativas', retryDelay: 'Espera entre tentativas (s)',
-          hint: 'Abre uma conversa com o Gemini Flash no projeto do sidecar enquanto o Antigravity estiver em execução.',
-          save: 'Salvar', saved: 'Configuração salva.', invalid: 'Confira os valores da configuração.',
+          invalid: 'Confira os valores da configuração.',
           storage: 'Não foi possível salvar a configuração.', connection: 'Não foi possível acessar o agendamento.',
+          addDaily: '+ Horário', addReset: '+ Após a cota',
+          empty: 'Nenhum gatilho configurado. Use os botões abaixo para adicionar.',
+          dailyTitle: 'Horário programado', resetTitle: 'Após a renovação da cota',
+          times: 'Horários',
+          window5h: '5h', windowWeekly: 'Cota semanal',
+          chipReset: 'Renovação da cota', chipReset5h: 'Renovação 5h', chipResetWeekly: 'Renovação semanal',
+          deleteAria: 'Excluir este gatilho', disabled: 'Inativo',
           waiting: 'Aguardando a próxima tentativa', retrying: 'Cota indisponível. Nova tentativa agendada.',
           quota: 'Cota indisponível. Tentativas encerradas.', sent: 'O Gemini respondeu à conversa programada.',
           failed: 'Falha na conversa programada.', unavailable: 'agentapi indisponível no sidecar.',
           project: 'Associe um projeto a este sidecar no Antigravity.',
           unconfirmed: 'Sem confirmação da resposta do Gemini.',
+          statusShort: {
+            sent: 'Enviado', retrying: 'Nova tentativa', quota: 'Sem cota', failed: 'Falhou',
+            unavailable: 'Indisponível', project: 'Sem projeto', unconfirmed: 'Não confirmado',
+            active: 'Ignorado, usuário ativo',
+            window: 'Cota em uso',
+          },
         },
         htmlLang: 'pt-BR',
         numberLocale: 'pt-BR',
@@ -2207,19 +2667,38 @@
       },
       en: {
         schedule: {
-          title: 'Scheduled chats', enable: 'Enable scheduled chats', trigger: 'Trigger',
-          daily: 'Daily times', reset: 'After a Gemini quota reset (5h or weekly)',
-          times: 'Times (HH:MM)', timesHint: 'Separate times with commas.', timeZone: 'Time zone (IANA)',
-          prompt: 'Custom prompt', promptHint: 'Leave blank for a random short prompt.',
+          title: 'Scheduled chats', viewDetails: 'View scheduled chats', hideDetails: 'Hide scheduled chats',
+          nextCaption: 'Next run', countdownAria: 'Time until the next run', lastCaption: 'Last run',
+          today: 'today', tomorrow: 'tomorrow', never: 'Never ran', noNext: 'Nothing planned',
+          closed: 'Off',
+          enable: 'Enable scheduled chats', sharedTitle: 'Shared settings',
+          onlyWhenIdle: 'Only when the user is idle',
+          idleMinutes: 'Idle window (min)',
+          idleHint: 'Runs are skipped while there is recent activity in the app or panel.',
+          onlyWhenFresh: 'Only before the 5h countdown starts',
+          timeZone: 'Time zone (IANA)', prompt: 'Custom prompt',
+          promptHint: 'Leave blank for a random short prompt.',
           maxRetries: 'Maximum retries', retryDelay: 'Wait between retries (s)',
-          hint: 'Starts a Gemini Flash chat in the sidecar project while Antigravity is running.',
-          save: 'Save', saved: 'Settings saved.', invalid: 'Check the settings values.',
+          invalid: 'Check the settings values.',
           storage: 'Could not save settings.', connection: 'Could not reach the scheduler.',
+          addDaily: '+ Time', addReset: '+ After quota',
+          empty: 'No triggers yet. Use the buttons below to add one.',
+          dailyTitle: 'Scheduled time', resetTitle: 'After a quota reset',
+          times: 'Time',
+          window5h: '5-hour', windowWeekly: 'Weekly quota',
+          chipReset: 'Quota reset', chipReset5h: '5h reset', chipResetWeekly: 'Weekly reset',
+          deleteAria: 'Delete this trigger', disabled: 'Off',
           waiting: 'Waiting for the next attempt', retrying: 'Quota unavailable. Retry scheduled.',
           quota: 'Quota unavailable. Attempts ended.', sent: 'Gemini replied to the scheduled chat.',
           failed: 'Scheduled chat failed.', unavailable: 'agentapi is unavailable in the sidecar.',
           project: 'Assign a project to this sidecar in Antigravity.',
           unconfirmed: 'Gemini’s reply could not be confirmed.',
+          statusShort: {
+            sent: 'Sent', retrying: 'Retrying', quota: 'No quota', failed: 'Failed',
+            unavailable: 'Unavailable', project: 'No project', unconfirmed: 'Unconfirmed',
+            active: 'Skipped, user active',
+            window: 'Quota in use',
+          },
         },
         htmlLang: 'en',
         numberLocale: 'en-US',
@@ -2356,19 +2835,38 @@
       },
       'zh-CN': {
         schedule: {
-          title: '定时对话设置', enable: '启用定时对话', trigger: '触发方式',
-          daily: '每天指定时间', reset: 'Gemini 配额重置后（5 小时或 7 天）',
-          times: '触发时间（HH:MM）', timesHint: '多个时间用逗号分隔。', timeZone: '时区（IANA）',
-          prompt: '自定义提示词', promptHint: '留空时随机发送一条简短提示词。',
+          title: '定时对话', viewDetails: '查看定时对话设置', hideDetails: '收起定时对话设置',
+          nextCaption: '下次触发', countdownAria: '距离下次触发', lastCaption: '上次执行',
+          today: '今天', tomorrow: '明天', never: '尚未执行', noNext: '暂无计划',
+          closed: '未开启',
+          enable: '启用定时对话', sharedTitle: '通用设置',
+          onlyWhenIdle: '仅在用户空闲时触发',
+          idleMinutes: '空闲判定（分钟）',
+          idleHint: '应用或面板最近有活动时，本次触发会跳过。',
+          onlyWhenFresh: '仅在 5 小时倒计时未启动时触发',
+          timeZone: '时区（IANA）', prompt: '自定义提示词',
+          promptHint: '留空时随机发送一条简短提示词。',
           maxRetries: '最多重试次数', retryDelay: '重试等待时间（秒）',
-          hint: 'Antigravity 运行期间，插件会在关联项目内用 Gemini Flash 新建对话。',
-          save: '保存', saved: '设置已保存。', invalid: '请检查设置值。',
+          invalid: '请检查设置值。',
           storage: '无法保存设置。', connection: '无法连接定时对话服务。',
+          addDaily: '+ 定时触发', addReset: '+ 配额重置',
+          empty: '尚未配置触发方式，点击下方按钮添加。',
+          dailyTitle: '定时触发', resetTitle: '配额重置后触发',
+          times: '时间',
+          window5h: '5 小时', windowWeekly: '周额度',
+          chipReset: '配额重置', chipReset5h: '5h 重置', chipResetWeekly: '周重置',
+          deleteAria: '删除该触发方式', disabled: '已停用',
           waiting: '等待下次尝试', retrying: '额度不足，已安排重试。',
           quota: '额度不足，已结束尝试。', sent: 'Gemini 已回复定时对话。',
           failed: '定时对话失败。', unavailable: '插件无法使用 agentapi。',
           project: '请在 Antigravity 中为此插件关联项目。',
           unconfirmed: '未能确认 Gemini 是否已回复。',
+          statusShort: {
+            sent: '已发送', retrying: '重试中', quota: '额度不足', failed: '失败',
+            unavailable: '不可用', project: '未关联项目', unconfirmed: '未确认',
+            active: '使用中，已跳过',
+            window: '额度已在使用',
+          },
         },
         htmlLang: 'zh-CN',
         numberLocale: 'zh-CN',
@@ -2546,38 +3044,434 @@
       });
     }
 
+    // Presença: enquanto o usuário mexe no painel, o agendamento automático
+    // entende que ele já está no app e não abre outra conversa. Um aviso por
+    // minuto basta — o servidor usa uma janela de vários minutos.
+    function setupPresence() {
+      let last = 0;
+      const beat = () => {
+        const at = Date.now();
+        if (at - last < 60_000) return;
+        last = at;
+        hudFetch('/api/presence', { method: 'POST' }).catch(() => { });
+      };
+      if (document.visibilityState === 'visible') beat();
+      for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
+        window.addEventListener(type, beat, { passive: true });
+      }
+    }
+
+    // Dica de interação: balão único posicionado no cursor (e não preso a um
+    // canto do cartão). Cartão recolhido mostra a dica em qualquer ponto dele;
+    // aberto, só no cabeçalho, para não cobrir o formulário.
+    function setupTooltips() {
+      const tip = document.getElementById('hud-tooltip');
+      if (!tip) return;
+      const PAD = 8;
+      let host = null;
+      let timer = null;
+      let x = 0;
+      let y = 0;
+      let visible = false;
+
+      const hostFor = node => {
+        if (!(node instanceof Element)) return null;
+        const head = node.closest('.hud-tip');
+        if (head) return head;
+        const card = node.closest('.card[aria-expanded="false"]');
+        return card ? card.querySelector('.hud-tip') : null;
+      };
+
+      const place = () => {
+        const rect = tip.getBoundingClientRect();
+        let left = x + 14;
+        let top = y + 18;
+        if (left + rect.width > window.innerWidth - PAD) left = x - rect.width - 14;
+        if (top + rect.height > window.innerHeight - PAD) top = y - rect.height - 12;
+        tip.style.left = `${Math.max(PAD, left)}px`;
+        tip.style.top = `${Math.max(PAD, top)}px`;
+      };
+
+      const show = () => {
+        timer = null;
+        const current = host;
+        const text = current?.dataset.tip;
+        if (!text) return;
+        tip.textContent = text;
+        tip.hidden = false;
+        visible = false;
+        place();
+        requestAnimationFrame(() => {
+          if (host !== current) return;
+          visible = true;
+          tip.dataset.visible = 'true';
+        });
+      };
+
+      const hide = () => {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        host = null;
+        visible = false;
+        tip.dataset.visible = 'false';
+        setTimeout(() => { if (!visible) tip.hidden = true; }, 160);
+      };
+
+      document.addEventListener('pointerover', event => {
+        const target = hostFor(event.target);
+        if (!target || target === host) return;
+        if (timer) clearTimeout(timer);
+        host = target;
+        x = event.clientX;
+        y = event.clientY;
+        timer = setTimeout(show, 300);
+      });
+
+      document.addEventListener('pointerout', event => {
+        const target = hostFor(event.target);
+        if (!target || target !== host) return;
+        if (hostFor(event.relatedTarget) === host) return;
+        hide();
+      });
+
+      document.addEventListener('pointermove', event => {
+        x = event.clientX;
+        y = event.clientY;
+        if (host && visible) place();
+      }, { passive: true });
+
+      document.addEventListener('pointerdown', hide, true);
+
+      // Teclado: o foco no cartão mostra a mesma dica junto do cabeçalho.
+      // Clique com o mouse também foca o cartão, mas aí a dica não deve surgir.
+      document.addEventListener('focusin', event => {
+        const card = event.target.closest?.('.card');
+        if (!card || !card.matches(':focus-visible')) return;
+        const target = card.querySelector('.hud-tip');
+        if (!target?.dataset.tip) return;
+        host = target;
+        const rect = target.getBoundingClientRect();
+        x = rect.right - 18;
+        y = rect.bottom - 8;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(show, 200);
+      });
+      document.addEventListener('focusout', event => {
+        if (event.target.closest?.('.card')) hide();
+      });
+    }
+
     function setupScheduledChat() {
-      const details = document.getElementById('schedule-settings');
-      const form = document.getElementById('schedule-form');
-      const fields = document.getElementById('schedule-fields');
-      const inputs = form.elements;
+      const card = document.getElementById('schedule-card');
+      const head = document.getElementById('schedule-head');
+      const detail = document.getElementById('schedule-detail');
+      const list = document.getElementById('schedule-trigger-list');
+      const enabledInput = document.getElementById('schedule-enabled');
       const status = document.getElementById('schedule-status');
+      const offLabel = document.getElementById('schedule-off');
+      const countdown = document.getElementById('schedule-countdown');
+      const cdHours = document.getElementById('schedule-cd-h');
+      const cdMinutes = document.getElementById('schedule-cd-m');
+      const cdSeconds = document.getElementById('schedule-cd-s');
+      const chips = document.getElementById('schedule-chips');
+      const lastValue = document.getElementById('schedule-last-value');
+      const addDaily = document.getElementById('schedule-add-daily');
+      const addReset = document.getElementById('schedule-add-reset');
+      const shared = document.getElementById('schedule-shared');
+      const idleInput = shared.querySelector('[name=onlyWhenIdle]');
+      const freshInput = shared.querySelector('[name=onlyWhenFresh]');
+      const idleMinutesInput = shared.querySelector('[name=idleMinutes]');
+      const timeZoneInput = shared.querySelector('[name=timeZone]');
+      const promptInput = shared.querySelector('[name=prompt]');
+      const retriesInput = shared.querySelector('[name=maxRetries]');
+      const delayInput = shared.querySelector('[name=retryDelaySeconds]');
       const token = document.querySelector('meta[name="hud-schedule-token"]').content;
+      const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+      const WINDOWS = ['5h', 'weekly'];
+      const MAX_TRIGGERS = 12;
       let snapshot = null;
+      let draft = null;
       let message = null;
       let saving = false;
       let reading = false;
+      let open = false;
       let saveVersion = 0;
+      let commitTimer = null;
+      let pendingCommit = null;
 
-      function render() {
-        const labels = t().schedule;
-        document.querySelectorAll('[data-schedule-text]').forEach(el => {
-          el.textContent = labels[el.dataset.scheduleText];
-        });
-        const last = snapshot?.last;
-        const pending = snapshot?.pending;
-        const date = ms => new Intl.DateTimeFormat(currentLang, {
-          timeZone: snapshot?.settings.timeZone || undefined, dateStyle: 'short', timeStyle: 'short',
-        }).format(ms);
-        status.textContent = [
-          labels[message],
-          last && labels[last.status] ? `${date(last.at)} · ${labels[last.status]}` : null,
-          pending > Date.now() ? `${labels.waiting} · ${date(pending)}` : null,
-        ].filter(Boolean).join(' ');
+      const labels = () => t().schedule;
+      const clone = value => JSON.parse(JSON.stringify(value));
+      const pad = n => String(n).padStart(2, '0');
+      const timeZone = () => {
+        const value = draft?.timeZone;
+        if (value && validTimeZone(value)) return value;
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      };
+
+      function esc(value) {
+        return String(value).replace(/[&<>"']/g, char => (
+          { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+        ));
       }
 
-      function renderMode() {
-        document.getElementById('schedule-daily').hidden = inputs.mode.value === 'reset';
+      function dayKey(at) {
+        return new Intl.DateTimeFormat('en-CA', {
+          timeZone: timeZone(), year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(at);
+      }
+
+      function clockLabel(at, options) {
+        return new Intl.DateTimeFormat(currentLang, { timeZone: timeZone(), hourCycle: 'h23', ...options }).format(at);
+      }
+
+      // "hoje 09:00" / "amanhã 13:00" / "3/12 09:00" no fuso configurado.
+      function formatNext(at) {
+        const s = labels();
+        if (!Number.isFinite(at)) return null;
+        const time = clockLabel(at, { hour: '2-digit', minute: '2-digit' });
+        if (dayKey(at) === dayKey(Date.now())) return `${s.today} ${time}`;
+        if (dayKey(at) === dayKey(Date.now() + 86_400_000)) return `${s.tomorrow} ${time}`;
+        return `${clockLabel(at, { month: 'numeric', day: 'numeric' })} ${time}`;
+      }
+
+      function statusLabel(value) {
+        const s = labels();
+        return s.statusShort?.[value] ?? s[value] ?? value;
+      }
+
+      function triggerSubtitle(trigger) {
+        const s = labels();
+        if (!trigger.enabled) return s.disabled;
+        const next = snapshot?.next?.[trigger.id];
+        if (Number.isFinite(next)) return `${s.nextCaption} ${formatNext(next)}`;
+        if (trigger.type === 'reset') {
+          return trigger.windows.map(window => (window === 'weekly' ? s.windowWeekly : s.window5h)).join(' · ');
+        }
+        return trigger.times.length ? trigger.times.join(', ') : s.noNext;
+      }
+
+      function renderStatic() {
+        const s = labels();
+        document.querySelectorAll('[data-schedule-text]').forEach(el => {
+          const value = s[el.dataset.scheduleText];
+          if (typeof value === 'string') el.textContent = value;
+        });
+        document.querySelectorAll('[data-schedule-placeholder]').forEach(el => {
+          const value = s[el.dataset.schedulePlaceholder];
+          if (typeof value === 'string') el.placeholder = value;
+        });
+        detail.hidden = !open;
+        card.setAttribute('aria-expanded', String(open));
+        head.dataset.tip = open ? s.hideDetails : s.viewDetails;
+      }
+
+      function renderSummary() {
+        const s = labels();
+        const settings = snapshot?.settings;
+        const enabled = Boolean(settings?.enabled);
+        const triggers = settings?.triggers ?? [];
+        chips.replaceChildren(...triggers.map(trigger => {
+          const chip = document.createElement('span');
+          chip.className = 'schedule-chip' + (trigger.type === 'reset' ? ' is-reset' : '');
+          chip.dataset.enabled = String(enabled && trigger.enabled);
+          if (trigger.type === 'reset') {
+            const both = trigger.windows.includes('5h') && trigger.windows.includes('weekly');
+            chip.textContent = both ? s.chipReset : trigger.windows.includes('weekly') ? s.chipResetWeekly : s.chipReset5h;
+          } else {
+            chip.textContent = trigger.times.join(' · ');
+          }
+          return chip;
+        }));
+        if (document.activeElement !== enabledInput) enabledInput.checked = enabled;
+        renderCountdown();
+        const last = snapshot?.last;
+        // "Enviado" é o caso normal e vira ruído ao lado do horário; só estados
+        // fora do comum (falha, cota, ignorado) aparecem junto.
+        lastValue.textContent = last
+          ? (last.status === 'sent'
+            ? formatNext(last.at)
+            : [statusLabel(last.status), formatNext(last.at)].filter(Boolean).join(' · '))
+          : s.never;
+      }
+
+      // Contagem até o próximo disparo, no mesmo desenho de "Uso do modelo".
+      // Desligado, o próprio texto informa o estado no lugar dos números.
+      function renderCountdown() {
+        const s = labels();
+        const settings = snapshot?.settings;
+        if (!settings) {
+          // Antes da primeira leitura não dá para afirmar que está desligado.
+          offLabel.hidden = true;
+          countdown.hidden = false;
+          cdHours.innerHTML = '--<span class="time-unit">h</span>';
+          cdMinutes.innerHTML = '--<span class="time-unit">m</span>';
+          cdSeconds.innerHTML = '--<span>s</span>';
+          countdown.setAttribute('aria-label', s.countdownAria);
+          return;
+        }
+        const enabled = Boolean(settings.enabled);
+        offLabel.textContent = s.closed;
+        offLabel.hidden = enabled;
+        countdown.hidden = !enabled;
+        if (!enabled) {
+          countdown.setAttribute('aria-label', s.closed);
+          return;
+        }
+        let at = null;
+        for (const trigger of settings.triggers) {
+          if (!trigger.enabled) continue;
+          const candidate = snapshot.next?.[trigger.id];
+          if (Number.isFinite(candidate) && (at === null || candidate < at)) at = candidate;
+        }
+        if (at === null) {
+          cdHours.innerHTML = '--<span class="time-unit">h</span>';
+          cdMinutes.innerHTML = '--<span class="time-unit">m</span>';
+          cdSeconds.innerHTML = '--<span>s</span>';
+          countdown.setAttribute('aria-label', s.countdownAria);
+          return;
+        }
+        const total = Math.max(0, Math.floor((at - Date.now()) / 1000));
+        const days = Math.floor(total / 86_400);
+        if (days > 0) {
+          cdHours.innerHTML = `${days}<span class="time-unit">d</span>`;
+          cdMinutes.innerHTML = `${pad(Math.floor((total % 86_400) / 3600))}<span class="time-unit">h</span>`;
+          cdSeconds.innerHTML = `${pad(Math.floor((total % 3600) / 60))}<span>m</span>`;
+        } else {
+          cdHours.innerHTML = `${pad(Math.floor(total / 3600))}<span class="time-unit">h</span>`;
+          cdMinutes.innerHTML = `${pad(Math.floor((total % 3600) / 60))}<span class="time-unit">m</span>`;
+          cdSeconds.innerHTML = `${pad(total % 60)}<span>s</span>`;
+        }
+        countdown.setAttribute('aria-label', s.countdownAria);
+      }
+
+      function renderStatus() {
+        status.textContent = message ? labels()[message] ?? '' : '';
+      }
+
+      function setMessage(key) {
+        message = key;
+        renderStatus();
+      }
+
+      function updateAddButtons() {
+        if (!draft) return;
+        addReset.disabled = draft.triggers.some(trigger => trigger.type === 'reset');
+        addDaily.disabled = draft.triggers.length >= MAX_TRIGGERS;
+      }
+
+      function updateTriggerSubtitles() {
+        if (!draft) return;
+        for (const el of list.querySelectorAll('.trigger-card')) {
+          const trigger = draft.triggers.find(item => item.id === el.dataset.triggerId);
+          if (!trigger) continue;
+          const sub = el.querySelector('.trigger-sub');
+          if (sub) sub.textContent = triggerSubtitle(trigger);
+        }
+      }
+
+      function buildTrigger(trigger) {
+        const s = labels();
+        const daily = trigger.type === 'daily';
+        const el = document.createElement('article');
+        el.className = 'trigger-card';
+        el.dataset.triggerId = trigger.id;
+        el.innerHTML = `
+          <div class="trigger-head">
+            <span class="trigger-icon"><svg class="icon" aria-hidden="true"><use href="#i-${daily ? 'clock' : 'bolt'}"></use></svg></span>
+            <div class="trigger-titles">
+              <strong class="trigger-title">${daily ? esc(s.dailyTitle) : esc(s.resetTitle)}</strong>
+              <span class="trigger-sub">${esc(triggerSubtitle(trigger))}</span>
+            </div>
+            <label class="trigger-switch">
+              <input type="checkbox" data-field="enabled"${trigger.enabled ? ' checked' : ''} aria-label="${esc(daily ? s.dailyTitle : s.resetTitle)}">
+              <span class="trigger-switch-track"></span>
+            </label>
+            <button type="button" class="icon-btn" data-action="delete" aria-label="${esc(s.deleteAria)}">
+              <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+            </button>
+          </div>
+          <div class="trigger-fields">
+            ${daily
+              ? `<label class="trigger-field"><span>${esc(s.times)}</span><input type="text" data-field="times" value="${esc(trigger.times.join(', '))}" placeholder="09:00, 13:00" autocomplete="off" spellcheck="false"></label>`
+              : `<div class="trigger-windows">
+                   <label class="trigger-window"><input type="checkbox" data-window="5h"${trigger.windows.includes('5h') ? ' checked' : ''}> <span>${esc(s.window5h)}</span></label>
+                   <label class="trigger-window"><input type="checkbox" data-window="weekly"${trigger.windows.includes('weekly') ? ' checked' : ''}> <span>${esc(s.windowWeekly)}</span></label>
+                 </div>`}
+          </div>`;
+        return el;
+      }
+
+      function renderTriggers() {
+        const s = labels();
+        if (!draft.triggers.length) {
+          const empty = document.createElement('p');
+          empty.className = 'schedule-empty';
+          empty.textContent = s.empty;
+          list.replaceChildren(empty);
+        } else {
+          list.replaceChildren(...draft.triggers.map(trigger => buildTrigger(trigger)));
+        }
+        updateAddButtons();
+      }
+
+      function renderAll() {
+        renderStatic();
+        if (draft) {
+          if (document.activeElement !== enabledInput) enabledInput.checked = draft.enabled;
+          idleInput.checked = draft.onlyWhenIdle;
+          freshInput.checked = draft.onlyWhenFresh;
+          idleMinutesInput.value = draft.idleMinutes;
+          idleMinutesInput.disabled = !draft.onlyWhenIdle;
+          timeZoneInput.value = draft.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+          promptInput.value = draft.prompt ?? '';
+          retriesInput.value = draft.maxRetries;
+          delayInput.value = draft.retryDelaySeconds;
+          renderTriggers();
+        }
+        renderSummary();
+        renderStatus();
+      }
+
+      function parseTimes(value) {
+        const parts = value.split(/[,，;；\s]+/).map(part => part.trim()).filter(Boolean);
+        return [...new Set(parts)].sort();
+      }
+
+      function suggestTime() {
+        const used = new Set(draft.triggers.filter(trigger => trigger.type === 'daily')
+          .flatMap(trigger => trigger.times));
+        for (const time of ['09:00', '13:00', '18:00', '21:00']) {
+          if (!used.has(time)) return time;
+        }
+        for (let hour = 0; hour < 24; hour++) {
+          for (const minute of ['00', '30']) {
+            const time = `${pad(hour)}:${minute}`;
+            if (!used.has(time)) return time;
+          }
+        }
+        return '09:00';
+      }
+
+      function nextId(type) {
+        return `${type}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+      }
+
+      function collect() {
+        return {
+          enabled: enabledInput.checked,
+          timeZone: timeZoneInput.value.trim(),
+          prompt: promptInput.value,
+          maxRetries: retriesInput.valueAsNumber,
+          retryDelaySeconds: delayInput.valueAsNumber,
+          onlyWhenIdle: idleInput.checked,
+          onlyWhenFresh: freshInput.checked,
+          idleMinutes: Number.isInteger(idleMinutesInput.valueAsNumber) ? idleMinutesInput.valueAsNumber : 5,
+          triggers: draft.triggers.map(trigger => ({
+            id: trigger.id, type: trigger.type, enabled: trigger.enabled,
+            times: trigger.type === 'daily' ? trigger.times : [],
+            windows: trigger.type === 'reset' ? trigger.windows : [],
+          })),
+        };
       }
 
       async function request(options = {}) {
@@ -2591,15 +3485,80 @@
         return data;
       }
 
-      function fill(settings) {
-        inputs.enabled.checked = settings.enabled;
-        inputs.mode.value = settings.mode;
-        inputs.times.value = settings.times.join(', ');
-        inputs.timeZone.value = settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        inputs.prompt.value = settings.prompt;
-        inputs.maxRetries.value = settings.maxRetries;
-        inputs.retryDelaySeconds.value = settings.retryDelaySeconds;
-        renderMode();
+      function validTimeZone(value) {
+        try {
+          new Intl.DateTimeFormat('en', { timeZone: value });
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      // Sem botão de salvar: cada alteração agenda um POST curto. Valores
+      // transitórios (horário pela metade, fuso incompleto) só mostram o aviso.
+      function validDraft() {
+        for (const trigger of draft.triggers) {
+          if (trigger.type !== 'daily') {
+            if (!trigger.windows.length) return false;
+            continue;
+          }
+          if (trigger.times.some(time => !TIME.test(time))) return false;
+          if (trigger.enabled && !trigger.times.length) return false;
+        }
+        const retries = retriesInput.valueAsNumber;
+        const delay = delayInput.valueAsNumber;
+        if (!Number.isInteger(retries) || retries < 0 || retries > 20) return false;
+        if (!Number.isInteger(delay) || delay < 1 || delay > 86_400) return false;
+        if (!validTimeZone(timeZoneInput.value.trim())) return false;
+        const idleMinutes = idleMinutesInput.valueAsNumber;
+        if (idleInput.checked && (!Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 120)) return false;
+        return true;
+      }
+
+      function scheduleCommit(delay = 600, rerender = false) {
+        if (commitTimer) clearTimeout(commitTimer);
+        commitTimer = setTimeout(() => {
+          commitTimer = null;
+          commit({ rerender });
+        }, delay);
+      }
+
+      async function commit({ rerender = false } = {}) {
+        if (!draft) return false;
+        if (saving) {
+          pendingCommit = { rerender: rerender || Boolean(pendingCommit?.rerender) };
+          return false;
+        }
+        if (!validDraft()) {
+          setMessage('invalid');
+          return false;
+        }
+        saving = true;
+        const version = ++saveVersion;
+        try {
+          snapshot = await request({ method: 'POST', body: JSON.stringify(collect()) });
+          if (version === saveVersion) {
+            message = null;
+            if (rerender) renderAll();
+            else {
+              renderSummary();
+              renderStatus();
+              updateTriggerSubtitles();
+            }
+          }
+          return true;
+        } catch (err) {
+          setMessage(['invalid', 'storage'].includes(err.message) ? err.message : 'connection');
+          if (snapshot) enabledInput.checked = Boolean(snapshot.settings.enabled);
+          return false;
+        } finally {
+          saving = false;
+          if (pendingCommit) {
+            const next = pendingCommit;
+            pendingCommit = null;
+            setTimeout(() => commit(next), 150);
+          }
+        }
       }
 
       async function refresh(fillForm = false) {
@@ -2609,47 +3568,142 @@
         try {
           const result = await request();
           if (version !== saveVersion) return;
-          if (fillForm || !snapshot) fill(result.settings);
           snapshot = result;
+          const refill = fillForm || !draft;
+          if (refill) draft = clone(result.settings);
           if (message === 'connection') message = null;
-          fields.disabled = false;
+          if (refill) renderAll();
+          else {
+            renderSummary();
+            renderStatus();
+            updateTriggerSubtitles();
+          }
         } catch {
-          if (version === saveVersion) message = 'connection';
+          if (version === saveVersion) setMessage('connection');
         } finally {
           reading = false;
-          render();
         }
       }
 
-      details.addEventListener('toggle', () => { if (details.open) refresh(true); });
-      inputs.mode.addEventListener('change', renderMode);
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (saving) return;
-        saving = true;
-        saveVersion++;
-        fields.disabled = true;
-        try {
-          snapshot = await request({
-            method: 'POST',
-            body: JSON.stringify({
-              enabled: inputs.enabled.checked, mode: inputs.mode.value,
-              times: inputs.mode.value === 'reset' ? snapshot.settings.times : inputs.times.value.split(/[,，\s]+/).filter(Boolean),
-              timeZone: inputs.timeZone.value.trim(), prompt: inputs.prompt.value,
-              maxRetries: inputs.maxRetries.valueAsNumber, retryDelaySeconds: inputs.retryDelaySeconds.valueAsNumber,
-            }),
-          });
-          fill(snapshot.settings);
-          message = 'saved';
-        } catch (err) {
-          message = ['invalid', 'storage'].includes(err.message) ? err.message : 'connection';
-        } finally {
-          fields.disabled = false;
-          saving = false;
-          render();
+      const toggle = () => {
+        open = !open;
+        try { localStorage.setItem('agy-hud-schedule-open', open ? '1' : '0'); } catch { }
+        renderStatic();
+        if (open) refresh(!draft);
+      };
+
+      card.addEventListener('click', event => {
+        if (event.target.closest('#schedule-detail')) return;
+        toggle();
+      });
+      card.addEventListener('keydown', event => {
+        if (event.target !== card) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          toggle();
         }
       });
-      setInterval(() => { if (details.open) refresh(); }, 5000);
+
+      enabledInput.addEventListener('change', () => {
+        if (!draft) return;
+        draft.enabled = enabledInput.checked;
+        commit();
+      });
+
+      // Campos compartilhados também salvam sozinhos, com debounce maior por
+      // serem textos livres. O fuso só entra no rascunho quando é válido.
+      function sharedChanged() {
+        if (!draft) return;
+        if (validTimeZone(timeZoneInput.value.trim())) draft.timeZone = timeZoneInput.value.trim();
+        draft.prompt = promptInput.value;
+        draft.maxRetries = retriesInput.valueAsNumber;
+        draft.retryDelaySeconds = delayInput.valueAsNumber;
+        draft.idleMinutes = idleMinutesInput.valueAsNumber;
+        scheduleCommit(800);
+      }
+
+      idleInput.addEventListener('change', () => {
+        if (!draft) return;
+        draft.onlyWhenIdle = idleInput.checked;
+        idleMinutesInput.disabled = !idleInput.checked;
+        commit();
+      });
+
+      freshInput.addEventListener('change', () => {
+        if (!draft) return;
+        draft.onlyWhenFresh = freshInput.checked;
+        commit();
+      });
+      for (const input of [idleMinutesInput, timeZoneInput, promptInput, retriesInput, delayInput]) {
+        input.addEventListener('input', sharedChanged);
+      }
+
+      addDaily.addEventListener('click', () => {
+        if (!draft) return;
+        draft.triggers.push({ id: nextId('daily'), type: 'daily', enabled: true, times: [suggestTime()], windows: [] });
+        renderTriggers();
+        const input = list.querySelector('.trigger-card:last-child [data-field=times]');
+        input?.focus();
+        input?.select();
+        commit();
+      });
+
+      addReset.addEventListener('click', () => {
+        if (!draft || draft.triggers.some(trigger => trigger.type === 'reset')) return;
+        draft.triggers.push({ id: nextId('reset'), type: 'reset', enabled: true, times: [], windows: ['5h', 'weekly'] });
+        renderTriggers();
+        commit();
+      });
+
+      list.addEventListener('input', event => {
+        const cardEl = event.target.closest('.trigger-card');
+        if (!cardEl || !draft) return;
+        const trigger = draft.triggers.find(item => item.id === cardEl.dataset.triggerId);
+        if (!trigger || !event.target.matches('[data-field=times]')) return;
+        trigger.times = parseTimes(event.target.value);
+        const sub = cardEl.querySelector('.trigger-sub');
+        if (sub) sub.textContent = triggerSubtitle(trigger);
+        scheduleCommit(700);
+      });
+
+      list.addEventListener('change', event => {
+        const cardEl = event.target.closest('.trigger-card');
+        if (!cardEl || !draft) return;
+        const trigger = draft.triggers.find(item => item.id === cardEl.dataset.triggerId);
+        if (!trigger) return;
+        if (event.target.matches('[data-field=enabled]')) {
+          trigger.enabled = event.target.checked;
+          commit();
+        } else if (event.target.matches('[data-window]')) {
+          const window = event.target.dataset.window;
+          trigger.windows = event.target.checked
+            ? WINDOWS.filter(item => item === window || trigger.windows.includes(item))
+            : trigger.windows.filter(item => item !== window);
+          const sub = cardEl.querySelector('.trigger-sub');
+          if (sub) sub.textContent = triggerSubtitle(trigger);
+          scheduleCommit(400);
+        }
+      });
+
+      list.addEventListener('click', event => {
+        if (!event.target.closest('[data-action=delete]')) return;
+        const cardEl = event.target.closest('.trigger-card');
+        if (!cardEl || !draft) return;
+        const index = draft.triggers.findIndex(item => item.id === cardEl.dataset.triggerId);
+        if (index < 0) return;
+        draft.triggers.splice(index, 1);
+        commit({ rerender: true });
+      });
+
+      setInterval(renderCountdown, 1000);
+      setInterval(() => { if (open) refresh(); }, 5000);
+      try { open = localStorage.getItem('agy-hud-schedule-open') === '1'; } catch { }
+      const render = () => {
+        renderStatic();
+        if (draft) renderAll();
+        else renderSummary();
+      };
+      render.refresh = () => refresh(true);
       return render;
     }
 
@@ -2693,11 +3747,8 @@
 
       const ctxTitle = document.getElementById('context-title-text');
       if (ctxTitle) ctxTitle.textContent = s.contextTitle;
-      const ctxCard = document.getElementById('context-card');
-      if (ctxCard) {
-        const cLabel = contextOpen ? s.hideContextDetails : s.viewContextDetails;
-        ctxCard.title = cLabel;
-      }
+      const ctxHead = document.getElementById('context-head');
+      if (ctxHead) ctxHead.dataset.tip = contextOpen ? s.hideContextDetails : s.viewContextDetails;
       document.getElementById('context-stack')?.setAttribute('aria-label', s.contextBarAria);
       document.getElementById('context-groups')?.setAttribute('aria-label', s.contextGroupsAria);
 
@@ -3497,10 +4548,9 @@
       const mcpList = document.getElementById('mcp-list');
       const mcpToggle = document.getElementById('mcp-toggle');
       detail.hidden = !contextOpen;
-      if (card) {
-        card.setAttribute('aria-expanded', String(contextOpen));
-        card.title = contextOpen ? s.hideContextDetails : s.viewContextDetails;
-      }
+      if (card) card.setAttribute('aria-expanded', String(contextOpen));
+      const head = document.getElementById('context-head');
+      if (head) head.dataset.tip = contextOpen ? s.hideContextDetails : s.viewContextDetails;
       mcpList.hidden = !mcpOpen;
       mcpToggle.setAttribute('aria-expanded', String(mcpOpen));
     }
@@ -3740,6 +4790,9 @@
 
       setMascot(document.getElementById('companion-slot'), 'idle', 72);
       setLanguage(currentLang, { persist: false, refetch: false });
+      renderScheduleSettings.refresh?.();
+      setupPresence();
+      setupTooltips();
 
       // Polling de 5 s: acompanha a sessão sem martelar o host.
       await fetchStats();

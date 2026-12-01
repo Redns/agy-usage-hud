@@ -794,11 +794,61 @@ const hostUiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || process.env.ANTI
 // Token da própria HUD: autentica mutações e libera CORS para a origem do painel
 // quando o host não usa loopback. USAGE_HUD_TOKEN permite testes determinísticos.
 const hudToken = hostUiToken || process.env.USAGE_HUD_TOKEN || randomBytes(32).toString('hex')
+
+// Presença: o painel avisa quando o usuário interage com ele e o transcript da
+// conversa mais recente indica uso do app. O agendamento usa isso para não
+// abrir uma conversa enquanto o usuário já está trabalhando.
+let uiPresenceAt = 0
+let transcriptPresence = { at: 0, checkedAt: 0 }
+function lastTranscriptAt() {
+  const now = Date.now()
+  if (now - transcriptPresence.checkedAt < 20_000) return transcriptPresence.at
+  let at = 0
+  try {
+    const convId = latestConversationId(undefined, RUN_STARTED_AT)
+    const file = convId ? transcriptPath(convId) : null
+    if (file) at = fs.statSync(file).mtimeMs
+  } catch {}
+  transcriptPresence = { at, checkedAt: now }
+  return at
+}
+function isUserIdle(idleMinutes) {
+  const last = Math.max(uiPresenceAt, lastTranscriptAt())
+  return Date.now() - last >= idleMinutes * 60_000
+}
+
+// A conversa programada é descartável: o host apaga do histórico assim que a
+// resposta chega. É o mesmo RPC que a lista de conversas usa (deleteCascadeTrajectory).
+// Sem Language Server (ou sem token) a conversa apenas continua listada.
+async function deleteScheduledConversation(id) {
+  if (!id) return false
+  try {
+    const base = await languageServerBase()
+    if (!base) return false
+    const csrf = await languageServerCsrf(base)
+    if (!csrf) return false
+    const res = await postRaw(
+      base,
+      '/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory',
+      Buffer.from(JSON.stringify({ cascade_id: id }), 'utf8'),
+      'application/json',
+      csrf,
+    )
+    if (res.status !== 200) return false
+    sessionModels.delete(id)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const schedule = createScheduledChat({
   file: path.join(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || path.join(
     homeDir(), '.gemini', 'antigravity', 'sidecar_data', 'usage-hud', 'usage_hud', 'data',
   ), 'scheduled-chat.json'),
   getQuota: () => quotaSummary({ force: true, allowStale: false }),
+  isUserIdle,
+  deleteConversation: deleteScheduledConversation,
 })
 
 function checkSchedule() {
@@ -956,6 +1006,20 @@ async function routeRequest(req, res) {
   }
 
   if (pathname === '/api/scheduled-chat') return handleSchedule(req, res, isLocalhost)
+
+  // Heartbeat de presença da HUD: qualquer interação do usuário com o painel
+  // conta como atividade e adia o disparo automático das conversas.
+  if (pathname === '/api/presence' && req.method === 'POST') {
+    if (!isLocalhost || !isTrustedMutation(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Forbidden' }))
+      return
+    }
+    uiPresenceAt = Date.now()
+    res.writeHead(204)
+    res.end()
+    return
+  }
 
   if (pathname === '/api/stats') {
     try {

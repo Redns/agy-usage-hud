@@ -302,6 +302,8 @@ async function install(dest, options) {
     }
     log(`Installed to ${dest}`)
     if (inPlace) log('Restart Antigravity to load the updated Sidecar.')
+    log('Close and reopen the AGY - UsageHUD tab to load the updated page.')
+    log('If the old UI remains, quit and restart Antigravity while idle.')
     log('Open Antigravity under this account and enable AGY - UsageHUD in Customizations > Installed.')
   } finally {
     if (!keepPrevious) remove(lock)
