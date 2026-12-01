@@ -164,13 +164,12 @@ After updating only the interface, close and reopen the HUD tab. If the app keep
 
 ### Develop and verify
 
-```powershell
-node test/metrics.test.mjs
-node test/integration.test.mjs
-node test/ui.test.cjs
+```bash
+npm test          # metrics, integration and scheduled-chat suites (Node.js only)
+npm run test:ui   # Playwright UI suites (Chrome plus sidecar_sdk/preload.js)
 ```
 
-The integration suite uses only Node.js. The visual suite needs Playwright, Chrome and an Antigravity installation with its `sidecar_sdk/preload.js`. It accepts the path of an already installed Playwright package as the first argument and the preload path as the second; see the test header.
+The headless suites use only Node.js 22+ and run in CI on every push and pull request. The visual suites need Playwright, Chrome and an Antigravity installation with its `sidecar_sdk/preload.js`; they accept the path of an already installed Playwright package as the first argument and the preload path as the second — see the test header.
 
 Tests live in the source repository; the release ZIP contains only the plugin and its documentation.
 

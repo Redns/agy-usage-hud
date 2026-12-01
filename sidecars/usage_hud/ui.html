@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="hud-schedule-token" content="__HUD_SCHEDULE_TOKEN__">
+  <meta name="hud-token" content="__HUD_TOKEN__">
   <meta name="description"
     content="AGY UsageHUD · Sparky, atividade da sessão, subagentes, cota e contexto no tema do Antigravity.">
   <title>AGY · UsageHUD</title>
@@ -2535,6 +2536,16 @@
     let currentLang = detectInitialLocale();
     function t() { return I18N[currentLang] || I18N.en; }
 
+    // Token injetado pelo sidecar quando a página é servida em loopback. Ele
+    // autentica mutações e libera CORS quando o host usa outra origem.
+    const HUD_TOKEN = document.querySelector('meta[name="hud-token"]')?.content || '';
+    function hudFetch(url, options = {}) {
+      return fetch(url, {
+        ...options,
+        headers: { ...(options.headers || {}), ...(HUD_TOKEN ? { 'X-HUD-Token': HUD_TOKEN } : {}) },
+      });
+    }
+
     function setupScheduledChat() {
       const details = document.getElementById('schedule-settings');
       const form = document.getElementById('schedule-form');
@@ -2953,7 +2964,7 @@
       cancelledAgents.add(id);
       syncSubagentsList();
       try {
-        const res = await fetch('/api/subagents/stop', {
+        const res = await hudFetch('/api/subagents/stop', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ conversationId: parent, agentId: id, lang: currentLang }),
@@ -3248,18 +3259,6 @@
           resetEl.textContent = s.noResetExposed;
         }
       }
-    }
-
-    // Compatibilidade com chamadas diretas de renderUsage / renderNoUsage.
-    function renderUsage(rawValue) {
-      if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) return;
-      const val = Math.round(Math.max(0, Math.min(100, rawValue)));
-      const available = Math.max(0, 100 - val);
-      renderQuotaRings({ exposed: true, consumedPct: val, remainingPct: available });
-    }
-
-    function renderNoUsage() {
-      renderQuotaRings({ exposed: false, resetLabel: '—' });
     }
 
     let lastRenderedKind = '';
@@ -3586,8 +3585,8 @@
       const q = `?${params.toString()}`;
       try {
         const [statsRes, actRes] = await Promise.all([
-          fetch(`/api/stats${q}`, { cache: 'no-store' }),
-          fetch(`/api/activity${q}`, { cache: 'no-store' })
+          hudFetch(`/api/stats${q}`, { cache: 'no-store' }),
+          hudFetch(`/api/activity${q}`, { cache: 'no-store' })
         ]);
 
         if (statsRes.ok) {

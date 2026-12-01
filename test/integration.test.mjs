@@ -1072,4 +1072,88 @@ console.log('\n15. Validando descoberta do Language Server em Ubuntu SSH Remote 
 }
 console.log('   ✓ Descoberta SSH Remote (~/.antigravity-hub-server/data/ls-*.log) validada.')
 
+// 16. Robustez do roteador: Host inválido não derruba o processo e CORS fica restrito
+console.log('16. Validando Host inválido, CORS restrito e mutações autenticadas...')
+{
+  const serverPath = path.resolve(__dirname, '../sidecars/usage_hud/server.mjs')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hud-router-'))
+  const env = {
+    ...process.env,
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'AppData'),
+    ANTIGRAVITY_SIDECAR_WEB_PORT: '0',
+    USAGE_HUD_NO_INFO: '1',
+    ANTIGRAVITY_LS_ADDRESS: 'http://127.0.0.1:1',
+    USAGE_HUD_TOKEN: 'test-hud-token',
+  }
+  const sidecar = spawn(process.execPath, [serverPath], { env })
+  let out = ''
+  let err = ''
+  sidecar.stdout.on('data', c => (out += c))
+  sidecar.stderr.on('data', c => (err += c))
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('sidecar não iniciou a tempo')), 8000)
+    sidecar.stdout.on('data', () => {
+      const m = /127\.0\.0\.1:(\d+)/.exec(out)
+      if (!m) return
+      clearTimeout(timer)
+      resolve(Number(m[1]))
+    })
+    sidecar.on('exit', code => { clearTimeout(timer); reject(new Error(`sidecar saiu com código ${code}`)) })
+  })
+
+  const request = (pathname, { method = 'GET', headers = {}, body = null } = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: pathname, method, headers }, res => {
+      let data = ''
+      res.on('data', chunk => (data += chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }))
+    })
+    req.on('error', reject)
+    req.setTimeout(5000, () => req.destroy(new Error('timeout')))
+    if (body !== null) req.write(body)
+    req.end()
+  })
+
+  try {
+    // Host inválido: antes derrubava o processo com ERR_INVALID_URL.
+    const badHost = await request('/api/stats', { headers: { Host: 'bad host' } })
+    assert.equal(badHost.status, 200, 'Host inválido deve ser servido, não derrubar o sidecar')
+    assert.equal(sidecar.exitCode, null, 'sidecar continua vivo após Host inválido')
+
+    const evil = await request('/api/stats', { headers: { Origin: 'https://evil.example' } })
+    assert.equal(evil.headers['access-control-allow-origin'], undefined, 'origem externa não recebe CORS')
+
+    const local = await request('/api/stats', { headers: { Origin: `http://127.0.0.1:${port}` } })
+    assert.equal(local.headers['access-control-allow-origin'], `http://127.0.0.1:${port}`, 'origem loopback recebe CORS')
+
+    const hostScheme = await request('/api/stats', { headers: { Origin: 'sidecar://usage-hud' } })
+    assert.equal(hostScheme.headers['access-control-allow-origin'], 'sidecar://usage-hud', 'esquema do host continua aceito')
+
+    const payload = JSON.stringify({ event: 'PreToolUse', conversationId: 'cors-test', stepIdx: 1, toolCall: { name: 'view_file' } })
+    const blocked = await request('/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: payload,
+    })
+    assert.equal(blocked.status, 403, 'mutação de origem externa deve ser recusada')
+
+    const allowed = await request('/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HUD-Token': 'test-hud-token' },
+      body: payload,
+    })
+    assert.equal(allowed.status, 200, 'mutação com token da HUD deve ser aceita')
+
+    const html = await request('/ui.html', { headers: { Host: `127.0.0.1:${port}` } })
+    assert.match(html.body, /name="hud-token" content="test-hud-token"/, 'token da HUD é injetado no painel')
+  } finally {
+    sidecar.kill()
+    fs.rmSync(home, { recursive: true, force: true })
+    if (sidecar.exitCode === null) await new Promise(resolve => sidecar.once('close', resolve))
+    assert.equal(err.includes('ERR_INVALID_URL'), false, 'nenhum crash de URL no stderr')
+  }
+}
+console.log('   ✓ Host inválido, CORS restrito e mutações autenticadas validados.')
+
 console.log('\n🎉 Todos os testes de integração foram executados e passaram com 100% de sucesso!')

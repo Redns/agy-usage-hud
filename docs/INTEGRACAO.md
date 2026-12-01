@@ -2,6 +2,14 @@
 
 Documento técnico de referência sobre a integração do painel com os eventos reais do Antigravity e o histórico de cada versão.
 
+## 1.4.1 — robustez do sidecar e leitura de logs — 2026-12-01
+
+- **Crash por Host inválido:** o roteador montava a URL com `req.headers.host`; um `Host: bad host` lançava `ERR_INVALID_URL` dentro de um handler async e derrubava o processo. A URL agora usa base fixa `http://127.0.0.1`, entradas inválidas recebem 400 e qualquer rejeição de rota vira 500 sem matar o sidecar.
+- **CORS e mutações:** `Access-Control-Allow-Origin: *` deixava qualquer site ler `/api/stats` e `/api/activity` e chamar `/api/subagents/stop`. O CORS agora só ecoa origens loopback (ou quem apresenta `X-HUD-Token`), e `/api/event` e `/api/subagents/stop` exigem token da HUD/host ou origem confiável. O token é injetado no painel e no `server_info.json`, então os hooks continuam funcionando.
+- **Descoberta do Language Server:** a varredura relia o log inteiro a cada poll (0,5 s para 25 MB). O diretório e as portas ficam em cache por 15 s e só as pontas de cada arquivo são lidas; a mesma consulta caiu para ~4 ms.
+- **Limpeza:** saíram `renderUsage`/`renderNoUsage` (sem chamadas), os glifos e `ACTIVITIES` sem uso no `activity-engine`, a prévia órfã `preview/quota-5h.html` e a referência a `update-hud.mjs`, que não existe.
+- **Verificação:** `npm test` e o smoke test de deploy passando; o caso 16 da integração cobre Host inválido, CORS e mutação autenticada.
+
 ## 1.4.0 — cota de 5 horas e semanal — 2026-11-16
 
 - **Fonte:** o Language Server expõe `RetrieveUserQuotaSummary`, com grupos (`Gemini Models`, `Claude and GPT models` e a cota própria do `Gemini 4 Argon`) e, em cada grupo, as janelas `5h` e `weekly`. O painel deixou de depender só do `quotaInfo` de `clientModelConfigs`, que mostrava uma janela só e podia variar conforme o modelo.

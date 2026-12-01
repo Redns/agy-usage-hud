@@ -60,9 +60,4 @@ if (process.platform === 'win32') {
     tryCopy('wl-copy', [], text)
 }
 
-const updateScript = path.join(import.meta.dirname, 'update-hud.mjs')
-if (fs.existsSync(updateScript)) {
-  spawnSync(process.execPath, [updateScript, artifactDir], { stdio: 'ignore' })
-}
-
 console.log(copied ? msg.copied : msg.ready)

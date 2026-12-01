@@ -95,14 +95,11 @@ Sidecar 由启用插件的 Antigravity App 启动，HUD 在 App 内打开。若�
 ## 开发与测试
 
 ```bash
-node test/metrics.test.mjs
-node test/integration.test.mjs
-node --test test/scheduled-chat.test.mjs
-node test/scheduled-chat-ui.test.cjs
-node test/ui.test.cjs
+npm test          # 指标、集成与定时对话测试（仅依赖 Node.js）
+npm run test:ui   # Playwright 界面测试（需要 Chrome 与 sidecar_sdk/preload.js）
 ```
 
-`metrics.test.mjs`、`integration.test.mjs` 和 `scheduled-chat.test.mjs` 仅依赖原生 Node.js。两套界面测试需要 Playwright 和 Antigravity 安装的 `sidecar_sdk/preload.js`。定时对话界面测试使用 Playwright 的 Chromium，原有界面测试使用 Chrome。
+前三套测试仅依赖 Node.js 22+，CI 会在每次推送与合并请求时运行。两套界面测试需要 Playwright、Chrome 和 Antigravity 安装的 `sidecar_sdk/preload.js`；定时对话界面测试使用 Playwright 的 Chromium，原有界面测试使用 Chrome。
 
 ## 文档与帮助
 

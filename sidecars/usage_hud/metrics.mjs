@@ -418,7 +418,8 @@ export function rolesFor(parentId) {
   return map
 }
 
-function firstTask(file) {  if (!file) return ''
+function firstTask(file) {
+  if (!file) return ''
   const cached = taskCache.get(file)
   if (cached !== undefined) return cached
   const steps = parseSteps(readHead(file, 16 * 1024))

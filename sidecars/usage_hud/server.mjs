@@ -20,6 +20,7 @@ import {
   quotaFor,
   quotaReading,
   quotaSummaryReading,
+  readHead,
   readTail,
   resolveContextWindow,
   splitModel,
@@ -99,7 +100,19 @@ const configsCache = { at: 0, models: [] }
 const csrfCache = { at: 0, port: 0, token: null }
 const baseCache = { at: 0, base: '' }
 
+// Varredura dos logs do Language Server: o app pode escrever centenas de MB.
+// O diretório é relido no máximo a cada 15 s e cada arquivo tem só as pontas
+// lidas (a porta aparece no começo quando o log é truncado e no fim quando é
+// incremental), em vez de carregar o arquivo inteiro a cada poll do painel.
+const LOG_SCAN_TTL_MS = 15_000
+const LOG_HEAD_BYTES = 64 * 1024
+const LOG_TAIL_BYTES = 1024 * 1024
+const logFilesCache = { at: 0, files: [] }
+const logPortsCache = { at: 0, ports: [] }
+
 function languageServerLogFiles() {
+  const now = Date.now()
+  if (now - logFilesCache.at < LOG_SCAN_TTL_MS) return logFilesCache.files
   const home = homeDir()
   const files = []
   const logDirs = []
@@ -165,14 +178,19 @@ function languageServerLogFiles() {
     } catch {}
   }
   existing.sort((a, b) => b.mtimeMs - a.mtimeMs)
-  return existing.map(entry => entry.file)
+  logFilesCache.files = existing.map(entry => entry.file)
+  logFilesCache.at = now
+  return logFilesCache.files
 }
 
 function languageServerLogPorts() {
+  const now = Date.now()
+  if (now - logPortsCache.at < LOG_SCAN_TTL_MS) return logPortsCache.ports
   const found = []
   for (const file of languageServerLogFiles()) {
     try {
-      const log = fs.readFileSync(file, 'utf8')
+      // Cabeça + cauda na ordem do arquivo; o reverse abaixo deixa o mais novo primeiro.
+      const log = readHead(file, LOG_HEAD_BYTES) + '\n' + readTail(file, LOG_TAIL_BYTES)
       const ports = [...log.matchAll(/listening on random port at (\d+) for HTTP(?!S)\b/g)]
         .map(match => parseInt(match[1], 10))
         .filter(port => Number.isFinite(port) && port > 0)
@@ -182,7 +200,9 @@ function languageServerLogPorts() {
   }
   // Newest log & newest port first: the app spawns HTTPS and HTTP listeners,
   // and only the HTTP listener should be queried over plain HTTP.
-  return [...new Set(found)]
+  logPortsCache.ports = [...new Set(found)]
+  logPortsCache.at = now
+  return logPortsCache.ports
 }
 
 // O app reinicia o Language Server com outra porta e pode deixar mais de um
@@ -747,8 +767,11 @@ async function computeActivity(targetConvId, locale = 'pt-BR') {
 
 function writeServerInfo(port) {
   const home = homeDir()
-  const token = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN || null
-  const payload = JSON.stringify({ host: '127.0.0.1', port, token, pid: process.pid }, null, 2)
+  const payload = JSON.stringify(
+    { host: '127.0.0.1', port, token: hostUiToken || null, hudToken, pid: process.pid },
+    null,
+    2,
+  )
 
   const targets = [
     path.join(home, '.gemini', 'antigravity', 'sidecar_data', 'usage-hud', 'usage_hud', 'data', 'server_info.json'),
@@ -767,7 +790,10 @@ function writeServerInfo(port) {
 
 const reqPort = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || process.env.USAGE_HUD_PORT || '0', 10)
 const scheduleToken = randomBytes(32).toString('hex')
-const hostUiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN
+const hostUiToken = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || process.env.ANTIGRAVITY_SIDECAR_AUTH_TOKEN || null
+// Token da própria HUD: autentica mutações e libera CORS para a origem do painel
+// quando o host não usa loopback. USAGE_HUD_TOKEN permite testes determinísticos.
+const hudToken = hostUiToken || process.env.USAGE_HUD_TOKEN || randomBytes(32).toString('hex')
 const schedule = createScheduledChat({
   file: path.join(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || path.join(
     homeDir(), '.gemini', 'antigravity', 'sidecar_data', 'usage-hud', 'usage_hud', 'data',
@@ -807,8 +833,60 @@ async function handleSchedule(req, res, isLocalhost) {
   }
 }
 
-async function handleRequest(req, res) {
-  const parsedUrl = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`)
+function isLoopbackHostname(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1'
+}
+
+function isLoopbackOrigin(origin) {
+  try {
+    const url = new URL(origin)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHostname(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+// Origens que um site comum não consegue forjar: loopback ou esquema próprio do
+// host (sidecar:, vscode-webview: etc.). "null" e http(s) externos ficam de fora.
+function isTrustedOrigin(origin) {
+  try {
+    const url = new URL(origin)
+    if (url.protocol === 'http:' || url.protocol === 'https:') return isLoopbackHostname(url.hostname)
+    return Boolean(url.protocol)
+  } catch {
+    return false
+  }
+}
+
+// A origem do painel pode não ser loopback (webview com esquema próprio), mas
+// nesse caso ela apresenta o token injetado no /ui.html.
+function allowedCorsOrigin(req) {
+  const origin = req.headers.origin
+  if (!origin) return null
+  if (isTrustedOrigin(origin)) return origin
+  if (req.headers['x-hud-token'] === hudToken) return origin
+  return null
+}
+
+// Mutações: token da HUD, token do host ou origem confiável (loopback/ausente).
+// Um navegador em outro site sempre manda Origin, então não passa sem token.
+function isTrustedMutation(req) {
+  if (req.headers['x-hud-token'] === hudToken) return true
+  if (hostUiToken && req.headers['x-sidecar-token'] === hostUiToken) return true
+  const origin = req.headers.origin
+  return !origin || isTrustedOrigin(origin)
+}
+
+async function routeRequest(req, res) {
+  let parsedUrl
+  try {
+    // Base fixa: o header Host nunca é usado para montar a URL (evita crash e rebinding).
+    parsedUrl = new URL(req.url || '/', 'http://127.0.0.1')
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'bad request' }))
+    return
+  }
   const pathname = parsedUrl.pathname
   const convId = parsedUrl.searchParams.get('convId') || parsedUrl.searchParams.get('conversationId') || null
   const isLocalhost =
@@ -816,9 +894,14 @@ async function handleRequest(req, res) {
     req.socket.remoteAddress === '::1' ||
     req.socket.remoteAddress === '::ffff:127.0.0.1'
 
-  res.setHeader('Access-Control-Allow-Origin', '*')
+  const corsOrigin = allowedCorsOrigin(req)
+  if (corsOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', corsOrigin)
+    res.setHeader('Vary', 'Origin')
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, X-HUD-Client, X-HUD-Schedule-Token')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sidecar-Token, X-HUD-Client, X-HUD-Schedule-Token, X-HUD-Token')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204)
@@ -829,6 +912,7 @@ async function handleRequest(req, res) {
   if (pathname === '/' || pathname === '/ui.html') {
     // Keep the settings token private even when another web origin can reach localhost.
     res.removeHeader('Access-Control-Allow-Origin')
+    res.removeHeader('Vary')
     const isLoopbackHost = /^((localhost|127\.0\.0\.1)|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')
     const uiPath = path.join(__dirname, 'ui.html')
     if (fs.existsSync(uiPath)) {
@@ -837,7 +921,12 @@ async function handleRequest(req, res) {
         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
       })
       const html = fs.readFileSync(uiPath, 'utf8')
-      res.end(html.replace('content="__HUD_SCHEDULE_TOKEN__"', `content="${isLocalhost && isLoopbackHost ? scheduleToken : ''}"`))
+      const trustHost = isLocalhost && isLoopbackHost
+      res.end(
+        html
+          .replace('content="__HUD_SCHEDULE_TOKEN__"', `content="${trustHost ? scheduleToken : ''}"`)
+          .replace('content="__HUD_TOKEN__"', `content="${trustHost ? hudToken : ''}"`),
+      )
     } else {
       res.writeHead(404, { 'Content-Type': 'text/plain' })
       res.end('ui.html not found')
@@ -901,7 +990,7 @@ async function handleRequest(req, res) {
   }
 
   if (pathname === '/api/event' && req.method === 'POST') {
-    if (!isLocalhost) {
+    if (!isLocalhost || !isTrustedMutation(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Forbidden' }))
       return
@@ -931,7 +1020,7 @@ async function handleRequest(req, res) {
 
   // Botão "Parar subagente": mesma primitiva da aba Overview.
   if (pathname === '/api/subagents/stop' && req.method === 'POST') {
-    if (!isLocalhost) {
+    if (!isLocalhost || !isTrustedMutation(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Forbidden' }))
       return
@@ -981,6 +1070,22 @@ async function handleRequest(req, res) {
 
   res.writeHead(404, { 'Content-Type': 'text/plain' })
   res.end('Not Found')
+}
+
+// Um handler async que rejeita derrubaria o processo (o Node trata rejeição não
+// tratada como fatal). Qualquer falha de rota vira 500 e o painel continua vivo.
+function handleRequest(req, res) {
+  routeRequest(req, res).catch(err => {
+    console.error('[usage-hud] request failed:', err?.code ?? err?.name ?? 'error')
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    try {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'internal' }))
+    } catch {}
+  })
 }
 
 const server = http.createServer(handleRequest)

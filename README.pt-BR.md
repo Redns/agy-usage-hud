@@ -143,13 +143,12 @@ Depois de atualizar apenas a interface, feche e reabra a aba do HUD. Se o aplica
 
 ### Desenvolver e verificar
 
-```powershell
-node test/metrics.test.mjs
-node test/integration.test.mjs
-node test/ui.test.cjs
+```bash
+npm test          # métricas, integração e conversa agendada (só Node.js)
+npm run test:ui   # suítes visuais com Playwright (Chrome e sidecar_sdk/preload.js)
 ```
 
-A suíte de integração usa apenas Node.js. A suíte visual precisa de Playwright, Chrome e de uma instalação do Antigravity com seu `sidecar_sdk/preload.js`. Ela aceita o caminho de um pacote Playwright já instalado como primeiro argumento e o caminho do preload como segundo; veja o cabeçalho do teste.
+As suítes headless usam apenas Node.js 22+ e rodam na CI a cada push e pull request. As suítes visuais precisam de Playwright, Chrome e de uma instalação do Antigravity com seu `sidecar_sdk/preload.js`. Elas aceitam o caminho de um pacote Playwright já instalado como primeiro argumento e o caminho do preload como segundo; veja o cabeçalho do teste.
 
 Os testes ficam no repositório fonte; o ZIP da release contém apenas o plugin e sua documentação.
 

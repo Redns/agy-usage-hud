@@ -55,7 +55,7 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8').trim()
 }
 
-function postToSidecar(port, token, eventPayload) {
+function postToSidecar(port, tokens, eventPayload) {
   return new Promise(resolve => {
     try {
       const data = JSON.stringify(eventPayload)
@@ -68,7 +68,8 @@ function postToSidecar(port, token, eventPayload) {
           headers: {
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(data),
-            ...(token ? { 'X-Sidecar-Token': token } : {}),
+            ...(tokens?.host ? { 'X-Sidecar-Token': tokens.host } : {}),
+            ...(tokens?.hud ? { 'X-HUD-Token': tokens.hud } : {}),
           },
         },
         res => {
@@ -149,7 +150,7 @@ async function main() {
   // 1. Notify sidecar via loopback HTTP if available
   const sidecarInfo = getSidecarInfo()
   if (sidecarInfo && sidecarInfo.port) {
-    await postToSidecar(sidecarInfo.port, sidecarInfo.token, sanitized)
+    await postToSidecar(sidecarInfo.port, { host: sidecarInfo.token, hud: sidecarInfo.hudToken }, sanitized)
   }
 
   // 2. Persist state atomically in the conversation directory
