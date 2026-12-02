@@ -2087,8 +2087,15 @@
       color: var(--hud-text-muted);
     }
 
+    .schedule-trigger-list {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+
     .trigger-card {
       display: grid;
+      align-content: start;
       gap: 6px;
       padding: 8px 10px;
       border-radius: 8px;
@@ -2097,9 +2104,8 @@
 
     @media (min-width: 560px) {
       .schedule-trigger-list {
-        display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
+        gap: 10px;
       }
     }
 
