@@ -300,6 +300,17 @@ export function contextPct(tokens, window) {
   return Math.min(100, Math.max(0, Math.round((tokens / window) * 100)))
 }
 
+// Quais janelas o plano realmente expõe. Alguns planos (PRO/Ultra e variantes)
+// não têm limite de 5h: o painel não pode assumir que o bucket existe.
+export function quotaLimits(summary) {
+  const group = summary?.groups?.find(item => /gemini models/i.test(item?.displayName ?? ''))
+  if (!group || !Array.isArray(group.buckets)) return null
+  return {
+    fiveHour: group.buckets.some(bucket => bucket?.window === '5h'),
+    weekly: group.buckets.some(bucket => bucket?.window === 'weekly'),
+  }
+}
+
 export function quotaFor(models, raw) {
   if (!raw || !Array.isArray(models)) return null
   const wanted = raw.toLowerCase()

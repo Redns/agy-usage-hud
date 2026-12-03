@@ -17,14 +17,16 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
     page.on('pageerror', error => errors.push(error.message));
     const settings = {
       enabled: true, timeZone: 'Asia/Shanghai', prompt: '', maxRetries: 3, retryDelaySeconds: 300,
-      onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true,
+      onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true, weeklyMinPercent: 0,
       triggers: [
         { id: 'daily-1', type: 'daily', enabled: true, times: ['09:00'], windows: [] },
         { id: 'reset-1', type: 'reset', enabled: true, times: [], windows: ['5h', 'weekly'] },
       ],
     };
+    const limits = { fiveHour: true, weekly: true };
     const last = { status: 'sent', at: Date.now() - 3_600_000, attempt: 1, triggerId: 'daily-1' };
     let postCount = 0;
+    let getCount = 0;
     page.on('request', request => {
       if (request.url().endsWith('/api/scheduled-chat') && request.method() === 'POST') postCount++;
     });
@@ -39,7 +41,10 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
         case '/ui.html': return route.fulfill({ body: ui, contentType: 'text/html' });
         case '/preload.js': return route.fulfill({ body: preload, contentType: 'application/javascript' });
         case '/_sidecar/get-conversation-metadata': return json({ metadata: {} });
-        case '/api/stats': return json({ hasSession: true, title: 'Fixture', context: { tokens: 100, window: 1000 }, mcp: [] });
+        case '/api/stats': return json({
+          hasSession: true, title: 'Fixture', context: { tokens: 100, window: 1000 }, mcp: [],
+          quota: { exposed: true, remainingPct: 80, consumedPct: 20, limits },
+        });
         case '/api/activity': return json({ kind: 'idle', subagents: [] });
         case '/api/presence': return route.fulfill({ status: 204 });
         case '/api/scheduled-chat':
@@ -48,6 +53,7 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
             Object.assign(settings, body);
             return json({ ...snapshot(), settings: body });
           }
+          getCount++;
           return json(snapshot());
         default: return route.fulfill({ status: 204 });
       }
@@ -155,6 +161,27 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
       page.locator('#schedule-shared [name=onlyWhenFresh]').uncheck(),
     ]);
     assert.equal(freshRequest.postDataJSON().onlyWhenFresh, false);
+
+    // Piso da cota semanal também salva sozinho.
+    const [weeklyRequest] = await Promise.all([
+      nextPost(),
+      page.locator('#schedule-shared [name=weeklyMinPercent]').fill('25'),
+    ]);
+    assert.equal(weeklyRequest.postDataJSON().weeklyMinPercent, 25);
+
+    // Plano sem janela de 5h: os controles de 5h desaparecem.
+    limits.fiveHour = false;
+    await page.waitForTimeout(6500);
+    assert.equal(await page.locator('#schedule-fresh-row').isVisible(), false);
+    assert.equal(await page.locator('.trigger-card input[data-window="5h"]').count(), 0);
+
+    // Recolhido, o cartão continua consultando o agendamento: a contagem não
+    // pode congelar no zero quando o horário previsto passa (reset da cota).
+    await page.getByText('定时对话', { exact: true }).click();
+    await page.waitForTimeout(300);
+    const pollsBefore = getCount;
+    await page.waitForTimeout(6000);
+    assert.ok(getCount > pollsBefore, `expected polling while collapsed (${pollsBefore} -> ${getCount})`);
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
     assert.deepEqual(errors, []);

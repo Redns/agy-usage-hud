@@ -26,7 +26,7 @@ const TRIGGER_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 // tentativas são compartilhados para não multiplicar campos na interface.
 const DEFAULTS = {
   enabled: false, timeZone: null, prompt: '', maxRetries: 3, retryDelaySeconds: 300,
-  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true, triggers: [],
+  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true, weeklyMinPercent: 0, triggers: [],
 }
 
 const clocks = new Map()
@@ -151,9 +151,13 @@ export function validateSchedule(input) {
   if (!Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 120) throw new Error('idle')
   const onlyWhenFresh = input?.onlyWhenFresh === undefined ? true : input.onlyWhenFresh
   if (typeof onlyWhenFresh !== 'boolean') throw new Error('fresh')
+  const weeklyMinPercent = input?.weeklyMinPercent === undefined ? 0 : input.weeklyMinPercent
+  if (!Number.isInteger(weeklyMinPercent) || weeklyMinPercent < 0 || weeklyMinPercent > 100) {
+    throw new Error('weekly')
+  }
   return {
     enabled, timeZone, prompt: prompt.trim(), maxRetries, retryDelaySeconds,
-    onlyWhenIdle, idleMinutes, onlyWhenFresh, triggers,
+    onlyWhenIdle, idleMinutes, onlyWhenFresh, weeklyMinPercent, triggers,
   }
 }
 
@@ -184,6 +188,18 @@ function isFiveHourWindowRunning(summary, now) {
   // Janela encerrada (ou nunca iniciada): a próxima começa no próximo uso.
   if (reset <= now) return false
   return reset - now < FIVE_HOUR_MS - FRESH_TOLERANCE_MS
+}
+
+// Piso da cota semanal: abaixo dele a conversa programada não roda. Sem bucket
+// semanal (planos que não expõem essa janela) nada é bloqueado.
+function isWeeklyBelowFloor(summary, minPercent, now) {
+  if (!minPercent) return false
+  const bucket = geminiBuckets(summary).find(item => item.window === 'weekly')
+  if (!bucket || typeof bucket.remainingFraction !== 'number') return false
+  // Janela já renovada (reset no passado) conta como 100%, como no painel.
+  const reset = Date.parse(bucket.resetTime)
+  if (Number.isFinite(reset) && reset <= now) return false
+  return bucket.remainingFraction * 100 < minPercent
 }
 
 export function startScheduledConversation(prompt, model = SCHEDULE_MODEL) {
@@ -478,6 +494,12 @@ export function createScheduledChat({ file, getQuota, now = Date.now,
         if (state.queue[0] !== job) return
         if (isGeminiQuotaEmpty(quota, now())) {
           finish(job, 'quota')
+          return
+        }
+        // Piso da cota semanal vale para qualquer tentativa: uma nova tentativa
+        // também gastaria a cota que o usuário pediu para preservar.
+        if (isWeeklyBelowFloor(quota, state.settings.weeklyMinPercent, now())) {
+          skip(job, 'weekly')
           return
         }
         // Só o gatilho de horário respeita a janela: o de reset dispara no

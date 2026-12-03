@@ -20,6 +20,7 @@ import {
   projectOf,
   promptTitle,
   quotaFor,
+  quotaLimits,
   quotaReading,
   quotaSummaryReading,
   readHead,
@@ -678,7 +679,11 @@ async function computeMetrics(targetConvId, locale = 'pt-BR') {
   const pct = contextPct(tokens, window)
   const summary = summaryFor(id)
   const [models, quotaSummaryData] = await Promise.all([modelConfigs(), quotaSummary()])
-  const quota = quotaSummaryReading(quotaSummaryData, raw, Date.now(), locale) ?? quotaReading(quotaFor(models, raw), Date.now(), locale)
+  const quotaBase = quotaSummaryReading(quotaSummaryData, raw, Date.now(), locale) ?? quotaReading(quotaFor(models, raw), Date.now(), locale)
+  // `limits` diz quais janelas o plano expõe; o painel usa isso para não
+  // oferecer (nem calcular) uma janela de 5h que o plano não tem.
+  const limits = quotaLimits(quotaSummaryData)
+  const quota = quotaBase && limits ? { ...quotaBase, limits } : quotaBase
   const model = splitModel(raw)
 
   return {

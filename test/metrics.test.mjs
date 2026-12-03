@@ -11,6 +11,7 @@ import {
   projectOf,
   compactTimeLeft,
   quotaFor,
+  quotaLimits,
   quotaReading,
   quotaSummaryReading,
   resolveContextWindow,
@@ -362,5 +363,18 @@ console.log('   ✓ Id do modelo vira nome legível e esforço separado.')
   process.env.HOME = previousHome
 }
 console.log('   ✓ Task em segundo plano com tempo, modelo e esforço.')
+
+// Planos sem limite de 5h: o painel precisa saber quais janelas existem.
+assert.deepEqual(
+  quotaLimits({ groups: [{ displayName: 'Gemini Models', buckets: [{ window: 'weekly' }] }] }),
+  { fiveHour: false, weekly: true },
+)
+assert.deepEqual(
+  quotaLimits({ groups: [{ displayName: 'Gemini Models', buckets: [{ window: '5h' }, { window: 'weekly' }] }] }),
+  { fiveHour: true, weekly: true },
+)
+assert.equal(quotaLimits(null), null, 'sem resumo, não inventa janelas')
+assert.equal(quotaLimits({ groups: [] }), null, 'sem grupo Gemini, não inventa janelas')
+console.log('   ✓ Janelas do plano (com e sem limite de 5h).')
 
 console.log('\n🎉 Métricas validadas.')

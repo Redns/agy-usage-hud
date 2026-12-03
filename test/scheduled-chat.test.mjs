@@ -13,7 +13,7 @@ const reset = (extra = {}) => ({ id: 'reset-1', type: 'reset', enabled: true, ti
 const options = {
   enabled: true, timeZone: 'Asia/Shanghai',
   prompt: 'Only reply OK', maxRetries: 1, retryDelaySeconds: 120,
-  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: false,
+  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: false, weeklyMinPercent: 0,
   triggers: [daily(['13:00', '13:01'])],
 }
 
@@ -145,6 +145,7 @@ test('legacy settings migrate to trigger cards and invalid trigger lists are rej
   assert.equal(scheduler.snapshot().settings.onlyWhenIdle, true)
   assert.equal(scheduler.snapshot().settings.idleMinutes, 5)
   assert.equal(scheduler.snapshot().settings.onlyWhenFresh, true)
+  assert.equal(scheduler.snapshot().settings.weeklyMinPercent, 0)
   assert.throws(() => scheduler.save({ ...options, triggers: [reset(), reset({ id: 'reset-2' })] }), /triggers/)
   assert.throws(() => scheduler.save({ ...options, triggers: [daily([])] }), /times/)
   assert.throws(() => scheduler.save({ ...options, idleMinutes: 0 }), /idle/)
@@ -194,6 +195,37 @@ test('a busy user skips the run and an idle user still triggers it', async t => 
   // Desligar a espera por ociosidade volta a disparar mesmo com o usuário ativo.
   at += 60_000
   scheduler.save({ ...options, onlyWhenIdle: false, triggers: [daily(['13:01'])] })
+  await scheduler.tick()
+  await scheduler.tick()
+  assert.equal(launches, 1)
+  assert.equal(scheduler.snapshot().last.status, 'sent')
+})
+
+test('the weekly floor skips the run and a plan without the 5h window still works', async t => {
+  let at = Date.parse('2026-12-01T05:00:00Z') // 13:00 em Asia/Shanghai
+  let launches = 0
+  let weekly = 0.2
+  const scheduler = createScheduledChat({
+    file: path.join(tempDir(t), 'schedule.json'), now: () => at,
+    // Plano sem janela de 5h: só a cota semanal é exposta.
+    getQuota: async () => quota({
+      window: 'weekly', remainingFraction: weekly, resetTime: new Date(at + 3 * 86_400_000).toISOString(),
+    }),
+    startConversation: async () => {
+      launches++
+      return { status: 'submitted', id }
+    },
+    readOutcome: () => 'sent',
+  })
+  scheduler.save({ ...options, weeklyMinPercent: 30, triggers: [daily(['13:00'])] })
+  await scheduler.tick()
+  assert.equal(launches, 0)
+  assert.equal(scheduler.snapshot().last.status, 'weekly')
+
+  // Semana acima do piso: dispara, e a ausência do bucket de 5h não quebra nada.
+  at += 60_000
+  weekly = 0.8
+  scheduler.save({ ...options, onlyWhenFresh: true, weeklyMinPercent: 30, triggers: [daily(['13:01'])] })
   await scheduler.tick()
   await scheduler.tick()
   assert.equal(launches, 1)

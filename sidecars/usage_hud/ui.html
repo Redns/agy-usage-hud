@@ -1435,6 +1435,12 @@
       color: var(--hud-accent);
     }
 
+    .agent-list li[data-status="completed"] .task-avatar,
+    .agent-list li[data-status="cancelled"] .task-avatar {
+      color: var(--hud-text-muted);
+      opacity: 0.75;
+    }
+
     /* `.agent-copy span/small` vence por especificidade: o seletor composto
        devolve o chip em linha, senão cada um vira um bloco de largura cheia. */
     .agent-copy .task-meta {
@@ -2345,24 +2351,88 @@
 
     .schedule-shared-body {
       display: grid;
-      gap: 14px;
-      padding-top: 10px;
+      padding-top: 2px;
     }
 
-    .schedule-retry {
-      display: grid;
-      gap: 10px;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
-    }
-
-    /* Linha de ajuste no estilo Fluent: texto à esquerda, interruptor à direita. */
-    .schedule-row {
+    /* Ajuste no estilo Fluent: título + descrição à esquerda, controle à direita. */
+    .schedule-setting {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      min-height: 22px;
-      font-size: 12px;
+      padding: 9px 0;
+      border-top: 1px solid var(--hud-border);
+    }
+
+    .schedule-setting:first-child {
+      border-top: 0;
+    }
+
+    .schedule-setting.is-stacked {
+      display: grid;
+      align-items: stretch;
+      gap: 7px;
+    }
+
+    .schedule-setting-text {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .schedule-setting-title {
+      font-size: 12.5px;
+      color: var(--hud-fg);
+    }
+
+    .schedule-setting-desc {
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--hud-text-muted);
+    }
+
+    .schedule-setting-control {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex: none;
+    }
+
+    .schedule-switch-state {
+      font-size: 11.5px;
+      color: var(--hud-text-muted);
+    }
+
+    .schedule-setting > input.schedule-number {
+      width: 68px;
+      height: 28px;
+      flex: none;
+      padding: 4px 8px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .schedule-setting.is-stacked input,
+    .schedule-setting.is-stacked textarea {
+      width: 100%;
+    }
+
+    /* Em painéis largos o campo vai para a direita, como no Fluent. */
+    @media (min-width: 520px) {
+      .schedule-setting.is-stacked {
+        display: flex;
+        align-items: center;
+      }
+
+      .schedule-setting.is-stacked .schedule-setting-text {
+        flex: 1 1 auto;
+      }
+
+      .schedule-setting.is-stacked input,
+      .schedule-setting.is-stacked textarea {
+        width: min(340px, 52%);
+        flex: none;
+      }
     }
 
     .mcp-empty {
@@ -2401,6 +2471,9 @@
     </symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24">
       <path d="M13.2 3 6 13.2h5L10.8 21 18 10.8h-5z" />
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="m4.5 12.5 5 5 10-11" />
     </symbol>
     <symbol id="i-trash" viewBox="0 0 24 24">
       <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7" />
@@ -2557,38 +2630,78 @@
           <details class="schedule-shared" id="schedule-shared">
             <summary data-schedule-text="sharedTitle"></summary>
             <div class="schedule-shared-body">
-              <div class="schedule-row">
-                <span data-schedule-text="onlyWhenIdle" id="schedule-idle-label"></span>
-                <label class="trigger-switch">
-                  <input type="checkbox" name="onlyWhenIdle" aria-labelledby="schedule-idle-label">
-                  <span class="trigger-switch-track"></span>
-                </label>
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="onlyWhenIdle"
+                    id="schedule-idle-label"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="idleHint"></span>
+                </div>
+                <div class="schedule-setting-control">
+                  <span class="schedule-switch-state" id="schedule-idle-state"></span>
+                  <label class="trigger-switch">
+                    <input type="checkbox" name="onlyWhenIdle" aria-labelledby="schedule-idle-label">
+                    <span class="trigger-switch-track"></span>
+                  </label>
+                </div>
               </div>
-              <label><span data-schedule-text="idleMinutes"></span>
-                <input type="number" name="idleMinutes" min="1" max="120" required
-                  data-schedule-placeholder="idleHint">
-              </label>
-              <div class="schedule-row">
-                <span data-schedule-text="onlyWhenFresh" id="schedule-fresh-label"></span>
-                <label class="trigger-switch">
-                  <input type="checkbox" name="onlyWhenFresh" aria-labelledby="schedule-fresh-label">
-                  <span class="trigger-switch-track"></span>
-                </label>
+
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="idleMinutes"></span>
+                </div>
+                <input class="schedule-number" type="number" name="idleMinutes" min="1" max="120" required>
               </div>
-              <label><span data-schedule-text="timeZone"></span>
+
+              <div class="schedule-setting" id="schedule-fresh-row">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="onlyWhenFresh"
+                    id="schedule-fresh-label"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="freshHint"></span>
+                </div>
+                <div class="schedule-setting-control">
+                  <span class="schedule-switch-state" id="schedule-fresh-state"></span>
+                  <label class="trigger-switch">
+                    <input type="checkbox" name="onlyWhenFresh" aria-labelledby="schedule-fresh-label">
+                    <span class="trigger-switch-track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="weeklyMin"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="weeklyMinHint"></span>
+                </div>
+                <input class="schedule-number" type="number" name="weeklyMinPercent" min="0" max="100" required>
+              </div>
+
+              <div class="schedule-setting is-stacked">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="timeZone"></span>
+                </div>
                 <input name="timeZone" placeholder="Asia/Shanghai" autocomplete="off" required>
-              </label>
-              <label><span data-schedule-text="prompt"></span>
-                <textarea name="prompt" rows="2" maxlength="4000"
-                  data-schedule-placeholder="promptHint"></textarea>
-              </label>
-              <div class="schedule-retry">
-                <label><span data-schedule-text="maxRetries"></span>
-                  <input type="number" name="maxRetries" min="0" max="20" required>
-                </label>
-                <label><span data-schedule-text="retryDelay"></span>
-                  <input type="number" name="retryDelaySeconds" min="1" max="86400" required>
-                </label>
+              </div>
+
+              <div class="schedule-setting is-stacked">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="prompt"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="promptHint"></span>
+                </div>
+                <textarea name="prompt" rows="2" maxlength="4000"></textarea>
+              </div>
+
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="maxRetries"></span>
+                </div>
+                <input class="schedule-number" type="number" name="maxRetries" min="0" max="20" required>
+              </div>
+
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="retryDelay"></span>
+                </div>
+                <input class="schedule-number" type="number" name="retryDelaySeconds" min="1" max="86400" required>
               </div>
             </div>
           </details>
@@ -2627,8 +2740,12 @@
           enable: 'Ativar conversas programadas', sharedTitle: 'Ajustes gerais',
           onlyWhenIdle: 'Só quando o usuário estiver ocioso',
           idleMinutes: 'Janela de inatividade (min)',
-          idleHint: 'Com atividade recente no app ou no painel, o disparo é ignorado.',
+          idleHint: 'Ignora com atividade recente no app ou painel.',
           onlyWhenFresh: 'Só antes da contagem de 5h começar',
+          freshHint: 'Ignora quando a janela de 5h já está em uso.',
+          stateOn: 'Ativado', stateOff: 'Desativado',
+          weeklyMin: 'Piso da cota semanal (%)',
+          weeklyMinHint: 'Ignora abaixo disso; 0 = sem limite.',
           timeZone: 'Fuso horário (IANA)', prompt: 'Prompt personalizado',
           promptHint: 'Deixe em branco para usar uma mensagem curta aleatória.',
           maxRetries: 'Máximo de novas tentativas', retryDelay: 'Espera entre tentativas (s)',
@@ -2649,8 +2766,9 @@
           statusShort: {
             sent: 'Enviado', retrying: 'Nova tentativa', quota: 'Sem cota', failed: 'Falhou',
             unavailable: 'Indisponível', project: 'Sem projeto', unconfirmed: 'Não confirmado',
-            active: 'Ignorado, usuário ativo',
+            active: 'Ignorado',
             window: 'Cota em uso',
+            weekly: 'Cota semanal baixa',
           },
         },
         htmlLang: 'pt-BR',
@@ -2802,8 +2920,12 @@
           enable: 'Enable scheduled chats', sharedTitle: 'Shared settings',
           onlyWhenIdle: 'Only when the user is idle',
           idleMinutes: 'Idle window (min)',
-          idleHint: 'Runs are skipped while there is recent activity in the app or panel.',
+          idleHint: 'Skip while the app or panel is active.',
           onlyWhenFresh: 'Only before the 5h countdown starts',
+          freshHint: 'Skip while the 5-hour window is already running.',
+          stateOn: 'On', stateOff: 'Off',
+          weeklyMin: 'Weekly quota floor (%)',
+          weeklyMinHint: 'Skip below this; 0 = no limit.',
           timeZone: 'Time zone (IANA)', prompt: 'Custom prompt',
           promptHint: 'Leave blank for a random short prompt.',
           maxRetries: 'Maximum retries', retryDelay: 'Wait between retries (s)',
@@ -2824,8 +2946,9 @@
           statusShort: {
             sent: 'Sent', retrying: 'Retrying', quota: 'No quota', failed: 'Failed',
             unavailable: 'Unavailable', project: 'No project', unconfirmed: 'Unconfirmed',
-            active: 'Skipped, user active',
+            active: 'Skipped',
             window: 'Quota in use',
+            weekly: 'Weekly quota low',
           },
         },
         htmlLang: 'en',
@@ -2977,8 +3100,12 @@
           enable: '启用定时对话', sharedTitle: '通用设置',
           onlyWhenIdle: '仅在用户空闲时触发',
           idleMinutes: '空闲判定（分钟）',
-          idleHint: '应用或面板最近有活动时，本次触发会跳过。',
+          idleHint: '应用或面板最近有活动时跳过。',
           onlyWhenFresh: '仅在 5 小时倒计时未启动时触发',
+          freshHint: '5 小时窗口已在计时时跳过。',
+          stateOn: '开', stateOff: '关',
+          weeklyMin: '周额度最低限制（%）',
+          weeklyMinHint: '低于该值跳过；0 表示不限制。',
           timeZone: '时区（IANA）', prompt: '自定义提示词',
           promptHint: '留空时随机发送一条简短提示词。',
           maxRetries: '最多重试次数', retryDelay: '重试等待时间（秒）',
@@ -2999,8 +3126,9 @@
           statusShort: {
             sent: '已发送', retrying: '重试中', quota: '额度不足', failed: '失败',
             unavailable: '不可用', project: '未关联项目', unconfirmed: '未确认',
-            active: '使用中，已跳过',
+            active: '已跳过',
             window: '额度已在使用',
+            weekly: '周额度不足',
           },
         },
         htmlLang: 'zh-CN',
@@ -3179,6 +3307,9 @@
     // Token injetado pelo sidecar quando a página é servida em loopback. Ele
     // autentica mutações e libera CORS quando o host usa outra origem.
     const HUD_TOKEN = document.querySelector('meta[name="hud-token"]')?.content || '';
+    // Quais janelas o plano expõe (null = ainda desconhecido). Planos sem limite
+    // de 5h não devem ver controles de 5h no cartão de conversas programadas.
+    let quotaWindowLimits = null;
     function hudFetch(url, options = {}) {
       return fetch(url, {
         ...options,
@@ -3325,6 +3456,11 @@
       const shared = document.getElementById('schedule-shared');
       const idleInput = shared.querySelector('[name=onlyWhenIdle]');
       const freshInput = shared.querySelector('[name=onlyWhenFresh]');
+      const freshRow = document.getElementById('schedule-fresh-row');
+      const idleState = document.getElementById('schedule-idle-state');
+      const freshState = document.getElementById('schedule-fresh-state');
+      const weeklyMinInput = shared.querySelector('[name=weeklyMinPercent]');
+      const hasFiveHour = () => quotaWindowLimits?.fiveHour !== false;
       const idleMinutesInput = shared.querySelector('[name=idleMinutes]');
       const timeZoneInput = shared.querySelector('[name=timeZone]');
       const promptInput = shared.querySelector('[name=prompt]');
@@ -3343,6 +3479,7 @@
       let saveVersion = 0;
       let commitTimer = null;
       let pendingCommit = null;
+      let appliedFiveHour = null;
 
       const labels = () => t().schedule;
       const clone = value => JSON.parse(JSON.stringify(value));
@@ -3384,13 +3521,30 @@
         return s.statusShort?.[value] ?? s[value] ?? value;
       }
 
+      // O interruptor Fluent mostra o estado ao lado ("开/关").
+      function syncSwitchStates() {
+        const s = labels();
+        idleState.textContent = idleInput.checked ? s.stateOn : s.stateOff;
+        freshState.textContent = freshInput.checked ? s.stateOn : s.stateOff;
+      }
+
+      // Janelas que o plano realmente oferece: um plano sem limite de 5h não
+      // deve anunciar a janela de 5h no subtítulo nem no chip.
+      function effectiveWindows(trigger) {
+        if (trigger.type !== 'reset') return trigger.windows;
+        return hasFiveHour() ? trigger.windows : trigger.windows.filter(window => window !== '5h');
+      }
+
       function triggerSubtitle(trigger) {
         const s = labels();
         if (!trigger.enabled) return s.disabled;
         const next = snapshot?.next?.[trigger.id];
         if (Number.isFinite(next)) return `${s.nextCaption} ${formatNext(next)}`;
         if (trigger.type === 'reset') {
-          return trigger.windows.map(window => (window === 'weekly' ? s.windowWeekly : s.window5h)).join(' · ');
+          const windows = effectiveWindows(trigger);
+          return windows.length
+            ? windows.map(window => (window === 'weekly' ? s.windowWeekly : s.window5h)).join(' · ')
+            : s.noNext;
         }
         return trigger.times.length ? trigger.times.join(', ') : s.noNext;
       }
@@ -3401,13 +3555,11 @@
           const value = s[el.dataset.scheduleText];
           if (typeof value === 'string') el.textContent = value;
         });
-        document.querySelectorAll('[data-schedule-placeholder]').forEach(el => {
-          const value = s[el.dataset.schedulePlaceholder];
-          if (typeof value === 'string') el.placeholder = value;
-        });
         detail.hidden = !open;
         card.setAttribute('aria-expanded', String(open));
         head.dataset.tip = open ? s.hideDetails : s.viewDetails;
+        // O estado do interruptor também é texto: precisa seguir o idioma.
+        syncSwitchStates();
       }
 
       function renderSummary() {
@@ -3420,8 +3572,11 @@
           chip.className = 'schedule-chip' + (trigger.type === 'reset' ? ' is-reset' : '');
           chip.dataset.enabled = String(enabled && trigger.enabled);
           if (trigger.type === 'reset') {
-            const both = trigger.windows.includes('5h') && trigger.windows.includes('weekly');
-            chip.textContent = both ? s.chipReset : trigger.windows.includes('weekly') ? s.chipResetWeekly : s.chipReset5h;
+            const windows = effectiveWindows(trigger);
+            const both = windows.includes('5h') && windows.includes('weekly');
+            chip.textContent = windows.length === 0 || both
+              ? s.chipReset
+              : windows.includes('weekly') ? s.chipResetWeekly : s.chipReset5h;
           } else {
             chip.textContent = trigger.times.join(' · ');
           }
@@ -3539,7 +3694,7 @@
             ${daily
               ? `<label class="trigger-field"><span>${esc(s.times)}</span><input type="text" data-field="times" value="${esc(trigger.times.join(', '))}" placeholder="09:00, 13:00" autocomplete="off" spellcheck="false"></label>`
               : `<div class="trigger-windows">
-                   <label class="trigger-window"><input type="checkbox" data-window="5h"${trigger.windows.includes('5h') ? ' checked' : ''}> <span>${esc(s.window5h)}</span></label>
+                   ${hasFiveHour() ? `<label class="trigger-window"><input type="checkbox" data-window="5h"${trigger.windows.includes('5h') ? ' checked' : ''}> <span>${esc(s.window5h)}</span></label>` : ''}
                    <label class="trigger-window"><input type="checkbox" data-window="weekly"${trigger.windows.includes('weekly') ? ' checked' : ''}> <span>${esc(s.windowWeekly)}</span></label>
                  </div>`}
           </div>`;
@@ -3548,6 +3703,22 @@
 
       function renderTriggers() {
         const s = labels();
+        // Plano sem janela de 5h: um gatilho de reset que só tinha "5h" fica
+        // sem opção nenhuma. Cai para a semanal e persiste — sem isso o host
+        // continuaria com um gatilho de 5h que este plano nunca dispara.
+        if (!hasFiveHour()) {
+          let changed = false;
+          for (const trigger of draft.triggers) {
+            if (trigger.type !== 'reset') continue;
+            const kept = trigger.windows.filter(window => window !== '5h');
+            const next = kept.length ? kept : ['weekly'];
+            if (next.join() !== trigger.windows.join()) {
+              trigger.windows = next;
+              changed = true;
+            }
+          }
+          if (changed) scheduleCommit(400);
+        }
         if (!draft.triggers.length) {
           const empty = document.createElement('p');
           empty.className = 'schedule-empty';
@@ -3565,6 +3736,9 @@
           if (document.activeElement !== enabledInput) enabledInput.checked = draft.enabled;
           idleInput.checked = draft.onlyWhenIdle;
           freshInput.checked = draft.onlyWhenFresh;
+          syncSwitchStates();
+          freshRow.hidden = !hasFiveHour();
+          weeklyMinInput.value = draft.weeklyMinPercent ?? 0;
           idleMinutesInput.value = draft.idleMinutes;
           idleMinutesInput.disabled = !draft.onlyWhenIdle;
           timeZoneInput.value = draft.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -3610,6 +3784,7 @@
           retryDelaySeconds: delayInput.valueAsNumber,
           onlyWhenIdle: idleInput.checked,
           onlyWhenFresh: freshInput.checked,
+          weeklyMinPercent: Number.isInteger(weeklyMinInput.valueAsNumber) ? weeklyMinInput.valueAsNumber : 0,
           idleMinutes: Number.isInteger(idleMinutesInput.valueAsNumber) ? idleMinutesInput.valueAsNumber : 5,
           triggers: draft.triggers.map(trigger => ({
             id: trigger.id, type: trigger.type, enabled: trigger.enabled,
@@ -3657,6 +3832,8 @@
         if (!validTimeZone(timeZoneInput.value.trim())) return false;
         const idleMinutes = idleMinutesInput.valueAsNumber;
         if (idleInput.checked && (!Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 120)) return false;
+        const weeklyMin = weeklyMinInput.valueAsNumber;
+        if (!Number.isInteger(weeklyMin) || weeklyMin < 0 || weeklyMin > 100) return false;
         return true;
       }
 
@@ -3764,6 +3941,7 @@
         draft.maxRetries = retriesInput.valueAsNumber;
         draft.retryDelaySeconds = delayInput.valueAsNumber;
         draft.idleMinutes = idleMinutesInput.valueAsNumber;
+        draft.weeklyMinPercent = weeklyMinInput.valueAsNumber;
         scheduleCommit(800);
       }
 
@@ -3771,15 +3949,17 @@
         if (!draft) return;
         draft.onlyWhenIdle = idleInput.checked;
         idleMinutesInput.disabled = !idleInput.checked;
+        syncSwitchStates();
         commit();
       });
 
       freshInput.addEventListener('change', () => {
         if (!draft) return;
         draft.onlyWhenFresh = freshInput.checked;
+        syncSwitchStates();
         commit();
       });
-      for (const input of [idleMinutesInput, timeZoneInput, promptInput, retriesInput, delayInput]) {
+      for (const input of [idleMinutesInput, weeklyMinInput, timeZoneInput, promptInput, retriesInput, delayInput]) {
         input.addEventListener('input', sharedChanged);
       }
 
@@ -3841,7 +4021,15 @@
       });
 
       setInterval(renderCountdown, 1000);
-      setInterval(() => { if (open) refresh(); }, 5000);
+      // O cartão recolhido também mostra contagem e última execução: precisa
+      // consultar o agendamento sempre, senão a contagem congela no zero
+      // quando o horário previsto passa (reset da cota, por exemplo).
+      setInterval(refresh, 5000);
+      // Voltando para a aba, atualiza na hora em vez de esperar o próximo ciclo
+      // (o navegador estrangula timers com a página oculta).
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refresh();
+      });
       try { open = localStorage.getItem('agy-hud-schedule-open') === '1'; } catch { }
       const render = () => {
         renderStatic();
@@ -3849,6 +4037,18 @@
         else renderSummary();
       };
       render.refresh = () => refresh(true);
+      // O plano pode não ter janela de 5h: esconde o ajuste e o checkbox dela.
+      render.applyLimits = () => {
+        const has5h = hasFiveHour();
+        freshRow.hidden = !has5h;
+        if (appliedFiveHour === has5h) return;
+        const known = appliedFiveHour !== null;
+        appliedFiveHour = has5h;
+        // A primeira leitura só confirma o caso comum: não vale reconstruir o
+        // formulário (e perder o foco de quem já está digitando).
+        if (!known && has5h) return;
+        if (draft) renderTriggers();
+      };
       return render;
     }
 
@@ -4189,9 +4389,16 @@
         row.dataset.status = task.status === 'done' ? 'completed' : task.status;
         row.dataset.startedMs = task.startedAtMs == null ? '' : String(task.startedAtMs);
 
+        // O estado não vira texto: o ícone à esquerda já o comunica.
+        const statusText =
+          task.status === 'running' ? s.taskRunning : task.status === 'cancelled' ? s.taskCancelled : s.taskDone;
+        const statusIcon = task.status === 'running' ? 'i-bolt' : task.status === 'cancelled' ? 'i-close' : 'i-check';
+
         const avatar = document.createElement('span');
         avatar.className = 'task-avatar';
-        avatar.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg>';
+        avatar.setAttribute('role', 'img');
+        avatar.setAttribute('aria-label', statusText);
+        avatar.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#${statusIcon}"/></svg>`;
         row.append(avatar);
 
         const copy = document.createElement('div');
@@ -4203,11 +4410,6 @@
         title.append(name);
         copy.append(title);
 
-        const state = document.createElement('span');
-        state.textContent =
-          task.status === 'running' ? s.taskRunning : task.status === 'cancelled' ? s.taskCancelled : s.taskDone;
-        copy.append(state);
-
         const meta = document.createElement('small');
         meta.className = 'task-meta';
         const elapsed = taskChip('i-clock', formatTaskDuration(task.durationMs));
@@ -4218,7 +4420,7 @@
         copy.append(meta);
 
         row.append(copy);
-        row.title = [task.title, task.shortId, task.model?.name, task.model?.effort].filter(Boolean).join(' — ');
+        row.title = [task.title, statusText, task.shortId, task.model?.name, task.model?.effort].filter(Boolean).join(' — ');
         frag.append(row);
       }
       list.replaceChildren(frag);
@@ -4852,6 +5054,8 @@
         startCountdown(quota.timeLeftMs, Number.isFinite(targetAt) ? targetAt : null);
       } else stopCountdown();
       renderQuotaRings(quota);
+      quotaWindowLimits = quota.limits || null;
+      renderScheduleSettings.applyLimits?.();
 
       // Contexto
       const ctx = data.context || {};
