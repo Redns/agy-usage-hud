@@ -26,7 +26,7 @@ const TRIGGER_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 // tentativas são compartilhados para não multiplicar campos na interface.
 const DEFAULTS = {
   enabled: false, timeZone: null, prompt: '', maxRetries: 3, retryDelaySeconds: 300,
-  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true, weeklyMinPercent: 0, triggers: [],
+  onlyWhenIdle: true, idleMinutes: 5, weeklyMinPercent: 0, triggers: [],
 }
 
 const clocks = new Map()
@@ -149,15 +149,13 @@ export function validateSchedule(input) {
   const idleMinutes = input?.idleMinutes === undefined ? 5 : input.idleMinutes
   if (typeof onlyWhenIdle !== 'boolean') throw new Error('idle')
   if (!Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 120) throw new Error('idle')
-  const onlyWhenFresh = input?.onlyWhenFresh === undefined ? true : input.onlyWhenFresh
-  if (typeof onlyWhenFresh !== 'boolean') throw new Error('fresh')
   const weeklyMinPercent = input?.weeklyMinPercent === undefined ? 0 : input.weeklyMinPercent
   if (!Number.isInteger(weeklyMinPercent) || weeklyMinPercent < 0 || weeklyMinPercent > 100) {
     throw new Error('weekly')
   }
   return {
     enabled, timeZone, prompt: prompt.trim(), maxRetries, retryDelaySeconds,
-    onlyWhenIdle, idleMinutes, onlyWhenFresh, weeklyMinPercent, triggers,
+    onlyWhenIdle, idleMinutes, weeklyMinPercent, triggers,
   }
 }
 
@@ -505,7 +503,7 @@ export function createScheduledChat({ file, getQuota, now = Date.now,
         // Só o gatilho de horário respeita a janela: o de reset dispara no
         // próprio limite, quando a contagem acabou de reiniciar.
         const trigger = state.settings.triggers.find(item => item.id === job.triggerId)
-        if (job.retries === 0 && trigger?.type === 'daily' && state.settings.onlyWhenFresh &&
+        if (job.retries === 0 && trigger?.type === 'daily' &&
             isFiveHourWindowRunning(quota, now())) {
           skip(job, 'window')
           return

@@ -13,7 +13,7 @@ const reset = (extra = {}) => ({ id: 'reset-1', type: 'reset', enabled: true, ti
 const options = {
   enabled: true, timeZone: 'Asia/Shanghai',
   prompt: 'Only reply OK', maxRetries: 1, retryDelaySeconds: 120,
-  onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: false, weeklyMinPercent: 0,
+  onlyWhenIdle: true, idleMinutes: 5, weeklyMinPercent: 0,
   triggers: [daily(['13:00', '13:01'])],
 }
 
@@ -104,21 +104,18 @@ test('daily and reset triggers coexist and each card keeps its own next run and 
     },
     readOutcome: () => 'sent',
   })
+  // Os horários ficam depois do reset: a janela de 5h em uso (reset a 1m40s)
+  // faria o gatilho de horário ser ignorado, como manda a regra de janela.
   scheduler.save({
     ...options,
-    triggers: [daily(['09:00'], { id: 'daily-1' }), daily(['09:02'], { id: 'daily-2' }), reset()],
+    triggers: [daily(['09:02'], { id: 'daily-1' }), daily(['09:04'], { id: 'daily-2' }), reset()],
   })
   await scheduler.tick()
   const first = scheduler.snapshot()
   assert.deepEqual(Object.keys(first.next).sort(), ['daily-1', 'daily-2', 'reset-1'])
-  assert.equal(first.next['daily-1'], Date.parse('2026-12-01T01:00:00Z'))
-  assert.equal(first.next['daily-2'], Date.parse('2026-12-01T01:02:00Z'))
+  assert.equal(first.next['daily-1'], Date.parse('2026-12-01T01:02:00Z'))
+  assert.equal(first.next['daily-2'], Date.parse('2026-12-01T01:04:00Z'))
   assert.equal(first.next['reset-1'], resetAt)
-
-  at = Date.parse('2026-12-01T01:00:00Z')
-  await scheduler.tick()
-  await scheduler.tick()
-  assert.equal(scheduler.snapshot().lastBy['daily-1'].status, 'sent')
 
   at = resetAt
   await scheduler.tick()
@@ -128,9 +125,14 @@ test('daily and reset triggers coexist and each card keeps its own next run and 
   at = Date.parse('2026-12-01T01:02:00Z')
   await scheduler.tick()
   await scheduler.tick()
+  assert.equal(scheduler.snapshot().lastBy['daily-1'].status, 'sent')
+
+  at = Date.parse('2026-12-01T01:04:00Z')
+  await scheduler.tick()
+  await scheduler.tick()
   assert.equal(scheduler.snapshot().lastBy['daily-2'].status, 'sent')
   assert.equal(launches.length, 3)
-  assert.equal(scheduler.snapshot().next['daily-1'], Date.parse('2026-12-02T01:00:00Z'))
+  assert.equal(scheduler.snapshot().next['daily-1'], Date.parse('2026-12-02T01:02:00Z'))
 })
 
 test('legacy settings migrate to trigger cards and invalid trigger lists are rejected', async t => {
@@ -144,7 +146,6 @@ test('legacy settings migrate to trigger cards and invalid trigger lists are rej
   // Configuração antiga ganha os padrões de ociosidade.
   assert.equal(scheduler.snapshot().settings.onlyWhenIdle, true)
   assert.equal(scheduler.snapshot().settings.idleMinutes, 5)
-  assert.equal(scheduler.snapshot().settings.onlyWhenFresh, true)
   assert.equal(scheduler.snapshot().settings.weeklyMinPercent, 0)
   assert.throws(() => scheduler.save({ ...options, triggers: [reset(), reset({ id: 'reset-2' })] }), /triggers/)
   assert.throws(() => scheduler.save({ ...options, triggers: [daily([])] }), /times/)
@@ -225,7 +226,7 @@ test('the weekly floor skips the run and a plan without the 5h window still work
   // Semana acima do piso: dispara, e a ausência do bucket de 5h não quebra nada.
   at += 60_000
   weekly = 0.8
-  scheduler.save({ ...options, onlyWhenFresh: true, weeklyMinPercent: 30, triggers: [daily(['13:01'])] })
+  scheduler.save({ ...options, weeklyMinPercent: 30, triggers: [daily(['13:01'])] })
   await scheduler.tick()
   await scheduler.tick()
   assert.equal(launches, 1)
@@ -247,7 +248,7 @@ test('a scheduled time only fires while the 5h window is untouched', async t => 
     },
     readOutcome: () => 'sent',
   })
-  scheduler.save({ ...options, onlyWhenFresh: true, triggers: [daily(['13:00'])] })
+  scheduler.save({ ...options, triggers: [daily(['13:00'])] })
   await scheduler.tick()
   assert.equal(launches, 0)
   assert.equal(scheduler.snapshot().last.status, 'window')
@@ -256,7 +257,7 @@ test('a scheduled time only fires while the 5h window is untouched', async t => 
   // Janela zerada (reset a 5h de distância): o gatilho volta a disparar.
   at += 60_000
   resetAt = at + 5 * 3600_000
-  scheduler.save({ ...options, onlyWhenFresh: true, triggers: [daily(['13:01'])] })
+  scheduler.save({ ...options, triggers: [daily(['13:01'])] })
   await scheduler.tick()
   await scheduler.tick()
   assert.equal(launches, 1)

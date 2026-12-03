@@ -2413,7 +2413,8 @@
     }
 
     .schedule-setting.is-stacked input,
-    .schedule-setting.is-stacked textarea {
+    .schedule-setting.is-stacked textarea,
+    .schedule-setting.is-stacked select {
       width: 100%;
     }
 
@@ -2426,10 +2427,18 @@
 
       .schedule-setting.is-stacked .schedule-setting-text {
         flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      /* O rótulo não encolhe: "时区" quebraria em duas letras. */
+      .schedule-setting.is-stacked .schedule-setting-title {
+        flex: none;
+        white-space: nowrap;
       }
 
       .schedule-setting.is-stacked input,
-      .schedule-setting.is-stacked textarea {
+      .schedule-setting.is-stacked textarea,
+      .schedule-setting.is-stacked select {
         width: min(340px, 52%);
         flex: none;
       }
@@ -2630,6 +2639,43 @@
           <details class="schedule-shared" id="schedule-shared">
             <summary data-schedule-text="sharedTitle"></summary>
             <div class="schedule-shared-body">
+              <div class="schedule-setting is-stacked">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="timeZone"></span>
+                </div>
+                <select name="timeZone" required>
+                  <option value="Asia/Shanghai">Asia/Shanghai</option>
+                  <option value="Asia/Hong_Kong">Asia/Hong_Kong</option>
+                  <option value="Asia/Taipei">Asia/Taipei</option>
+                  <option value="Asia/Tokyo">Asia/Tokyo</option>
+                  <option value="Asia/Seoul">Asia/Seoul</option>
+                  <option value="Asia/Singapore">Asia/Singapore</option>
+                  <option value="Asia/Bangkok">Asia/Bangkok</option>
+                  <option value="Asia/Kolkata">Asia/Kolkata</option>
+                  <option value="Asia/Dubai">Asia/Dubai</option>
+                  <option value="Europe/London">Europe/London</option>
+                  <option value="Europe/Paris">Europe/Paris</option>
+                  <option value="Europe/Berlin">Europe/Berlin</option>
+                  <option value="Europe/Moscow">Europe/Moscow</option>
+                  <option value="America/New_York">America/New_York</option>
+                  <option value="America/Chicago">America/Chicago</option>
+                  <option value="America/Denver">America/Denver</option>
+                  <option value="America/Los_Angeles">America/Los_Angeles</option>
+                  <option value="America/Sao_Paulo">America/Sao_Paulo</option>
+                  <option value="Australia/Sydney">Australia/Sydney</option>
+                  <option value="Pacific/Auckland">Pacific/Auckland</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+
+              <div class="schedule-setting">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="weeklyMin"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="weeklyMinHint"></span>
+                </div>
+                <input class="schedule-number" type="number" name="weeklyMinPercent" min="0" max="100" required>
+              </div>
+
               <div class="schedule-setting">
                 <div class="schedule-setting-text">
                   <span class="schedule-setting-title" data-schedule-text="onlyWhenIdle"
@@ -2652,44 +2698,6 @@
                 <input class="schedule-number" type="number" name="idleMinutes" min="1" max="120" required>
               </div>
 
-              <div class="schedule-setting" id="schedule-fresh-row">
-                <div class="schedule-setting-text">
-                  <span class="schedule-setting-title" data-schedule-text="onlyWhenFresh"
-                    id="schedule-fresh-label"></span>
-                  <span class="schedule-setting-desc" data-schedule-text="freshHint"></span>
-                </div>
-                <div class="schedule-setting-control">
-                  <span class="schedule-switch-state" id="schedule-fresh-state"></span>
-                  <label class="trigger-switch">
-                    <input type="checkbox" name="onlyWhenFresh" aria-labelledby="schedule-fresh-label">
-                    <span class="trigger-switch-track"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="schedule-setting">
-                <div class="schedule-setting-text">
-                  <span class="schedule-setting-title" data-schedule-text="weeklyMin"></span>
-                  <span class="schedule-setting-desc" data-schedule-text="weeklyMinHint"></span>
-                </div>
-                <input class="schedule-number" type="number" name="weeklyMinPercent" min="0" max="100" required>
-              </div>
-
-              <div class="schedule-setting is-stacked">
-                <div class="schedule-setting-text">
-                  <span class="schedule-setting-title" data-schedule-text="timeZone"></span>
-                </div>
-                <input name="timeZone" placeholder="Asia/Shanghai" autocomplete="off" required>
-              </div>
-
-              <div class="schedule-setting is-stacked">
-                <div class="schedule-setting-text">
-                  <span class="schedule-setting-title" data-schedule-text="prompt"></span>
-                  <span class="schedule-setting-desc" data-schedule-text="promptHint"></span>
-                </div>
-                <textarea name="prompt" rows="2" maxlength="4000"></textarea>
-              </div>
-
               <div class="schedule-setting">
                 <div class="schedule-setting-text">
                   <span class="schedule-setting-title" data-schedule-text="maxRetries"></span>
@@ -2702,6 +2710,14 @@
                   <span class="schedule-setting-title" data-schedule-text="retryDelay"></span>
                 </div>
                 <input class="schedule-number" type="number" name="retryDelaySeconds" min="1" max="86400" required>
+              </div>
+
+              <div class="schedule-setting is-stacked">
+                <div class="schedule-setting-text">
+                  <span class="schedule-setting-title" data-schedule-text="prompt"></span>
+                  <span class="schedule-setting-desc" data-schedule-text="promptHint"></span>
+                </div>
+                <textarea name="prompt" rows="2" maxlength="4000"></textarea>
               </div>
             </div>
           </details>
@@ -2740,15 +2756,13 @@
           enable: 'Ativar conversas programadas', sharedTitle: 'Ajustes gerais',
           onlyWhenIdle: 'Só quando o usuário estiver ocioso',
           idleMinutes: 'Janela de inatividade (min)',
-          idleHint: 'Ignora com atividade recente no app ou painel.',
-          onlyWhenFresh: 'Só antes da contagem de 5h começar',
-          freshHint: 'Ignora quando a janela de 5h já está em uso.',
+          idleHint: 'Ignora com atividade recente no app ou painel',
           stateOn: 'Ativado', stateOff: 'Desativado',
-          weeklyMin: 'Piso da cota semanal (%)',
-          weeklyMinHint: 'Ignora abaixo disso; 0 = sem limite.',
-          timeZone: 'Fuso horário (IANA)', prompt: 'Prompt personalizado',
-          promptHint: 'Deixe em branco para usar uma mensagem curta aleatória.',
-          maxRetries: 'Máximo de novas tentativas', retryDelay: 'Espera entre tentativas (s)',
+          weeklyMin: 'Limite da cota semanal (%)',
+          weeklyMinHint: 'Ignora quando a cota semanal estiver abaixo',
+          timeZone: 'Fuso horário', prompt: 'Prompt personalizado',
+          promptHint: 'Deixe em branco para uma mensagem curta aleatória',
+          maxRetries: 'Tentativas', retryDelay: 'Espera entre tentativas (s)',
           invalid: 'Confira os valores da configuração.',
           storage: 'Não foi possível salvar a configuração.', connection: 'Não foi possível acessar o agendamento.',
           addDaily: '+ Horário', addReset: '+ Após a cota',
@@ -2920,15 +2934,13 @@
           enable: 'Enable scheduled chats', sharedTitle: 'Shared settings',
           onlyWhenIdle: 'Only when the user is idle',
           idleMinutes: 'Idle window (min)',
-          idleHint: 'Skip while the app or panel is active.',
-          onlyWhenFresh: 'Only before the 5h countdown starts',
-          freshHint: 'Skip while the 5-hour window is already running.',
+          idleHint: 'Skip while the app or panel is active',
           stateOn: 'On', stateOff: 'Off',
-          weeklyMin: 'Weekly quota floor (%)',
-          weeklyMinHint: 'Skip below this; 0 = no limit.',
-          timeZone: 'Time zone (IANA)', prompt: 'Custom prompt',
-          promptHint: 'Leave blank for a random short prompt.',
-          maxRetries: 'Maximum retries', retryDelay: 'Wait between retries (s)',
+          weeklyMin: 'Weekly quota threshold (%)',
+          weeklyMinHint: 'Skip when the weekly quota is below it',
+          timeZone: 'Time zone', prompt: 'Custom prompt',
+          promptHint: 'Leave blank for a random short prompt',
+          maxRetries: 'Retries', retryDelay: 'Wait between retries (s)',
           invalid: 'Check the settings values.',
           storage: 'Could not save settings.', connection: 'Could not reach the scheduler.',
           addDaily: '+ Time', addReset: '+ After quota',
@@ -3100,15 +3112,13 @@
           enable: '启用定时对话', sharedTitle: '通用设置',
           onlyWhenIdle: '仅在用户空闲时触发',
           idleMinutes: '空闲判定（分钟）',
-          idleHint: '应用或面板最近有活动时跳过。',
-          onlyWhenFresh: '仅在 5 小时倒计时未启动时触发',
-          freshHint: '5 小时窗口已在计时时跳过。',
+          idleHint: '应用或面板最近有活动时跳过',
           stateOn: '开', stateOff: '关',
-          weeklyMin: '周额度最低限制（%）',
-          weeklyMinHint: '低于该值跳过；0 表示不限制。',
-          timeZone: '时区（IANA）', prompt: '自定义提示词',
-          promptHint: '留空时随机发送一条简短提示词。',
-          maxRetries: '最多重试次数', retryDelay: '重试等待时间（秒）',
+          weeklyMin: '周额度阈值（%）',
+          weeklyMinHint: '周额度低于阈值时跳过触发',
+          timeZone: '时区', prompt: '自定义提示词',
+          promptHint: '留空时随机发送一条简短提示词',
+          maxRetries: '重试次数', retryDelay: '重试等待时间（秒）',
           invalid: '请检查设置值。',
           storage: '无法保存设置。', connection: '无法连接定时对话服务。',
           addDaily: '+ 定时触发', addReset: '+ 配额重置',
@@ -3455,14 +3465,23 @@
       const addReset = document.getElementById('schedule-add-reset');
       const shared = document.getElementById('schedule-shared');
       const idleInput = shared.querySelector('[name=onlyWhenIdle]');
-      const freshInput = shared.querySelector('[name=onlyWhenFresh]');
-      const freshRow = document.getElementById('schedule-fresh-row');
       const idleState = document.getElementById('schedule-idle-state');
-      const freshState = document.getElementById('schedule-fresh-state');
       const weeklyMinInput = shared.querySelector('[name=weeklyMinPercent]');
       const hasFiveHour = () => quotaWindowLimits?.fiveHour !== false;
       const idleMinutesInput = shared.querySelector('[name=idleMinutes]');
       const timeZoneInput = shared.querySelector('[name=timeZone]');
+      // O seletor lista fusos comuns; um valor fora da lista (config antiga ou
+      // fuso do sistema) ganha uma opção própria para não ser perdido.
+      function ensureZoneOption(zone) {
+        if (!zone) return;
+        for (const option of timeZoneInput.options) {
+          if (option.value === zone) return;
+        }
+        const option = document.createElement('option');
+        option.value = zone;
+        option.textContent = zone;
+        timeZoneInput.append(option);
+      }
       const promptInput = shared.querySelector('[name=prompt]');
       const retriesInput = shared.querySelector('[name=maxRetries]');
       const delayInput = shared.querySelector('[name=retryDelaySeconds]');
@@ -3525,7 +3544,6 @@
       function syncSwitchStates() {
         const s = labels();
         idleState.textContent = idleInput.checked ? s.stateOn : s.stateOff;
-        freshState.textContent = freshInput.checked ? s.stateOn : s.stateOff;
       }
 
       // Janelas que o plano realmente oferece: um plano sem limite de 5h não
@@ -3735,13 +3753,13 @@
         if (draft) {
           if (document.activeElement !== enabledInput) enabledInput.checked = draft.enabled;
           idleInput.checked = draft.onlyWhenIdle;
-          freshInput.checked = draft.onlyWhenFresh;
           syncSwitchStates();
-          freshRow.hidden = !hasFiveHour();
           weeklyMinInput.value = draft.weeklyMinPercent ?? 0;
           idleMinutesInput.value = draft.idleMinutes;
           idleMinutesInput.disabled = !draft.onlyWhenIdle;
-          timeZoneInput.value = draft.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+          const zone = draft.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+          ensureZoneOption(zone);
+          timeZoneInput.value = zone;
           promptInput.value = draft.prompt ?? '';
           retriesInput.value = draft.maxRetries;
           delayInput.value = draft.retryDelaySeconds;
@@ -3783,7 +3801,6 @@
           maxRetries: retriesInput.valueAsNumber,
           retryDelaySeconds: delayInput.valueAsNumber,
           onlyWhenIdle: idleInput.checked,
-          onlyWhenFresh: freshInput.checked,
           weeklyMinPercent: Number.isInteger(weeklyMinInput.valueAsNumber) ? weeklyMinInput.valueAsNumber : 0,
           idleMinutes: Number.isInteger(idleMinutesInput.valueAsNumber) ? idleMinutesInput.valueAsNumber : 5,
           triggers: draft.triggers.map(trigger => ({
@@ -3953,12 +3970,6 @@
         commit();
       });
 
-      freshInput.addEventListener('change', () => {
-        if (!draft) return;
-        draft.onlyWhenFresh = freshInput.checked;
-        syncSwitchStates();
-        commit();
-      });
       for (const input of [idleMinutesInput, weeklyMinInput, timeZoneInput, promptInput, retriesInput, delayInput]) {
         input.addEventListener('input', sharedChanged);
       }
@@ -4040,7 +4051,6 @@
       // O plano pode não ter janela de 5h: esconde o ajuste e o checkbox dela.
       render.applyLimits = () => {
         const has5h = hasFiveHour();
-        freshRow.hidden = !has5h;
         if (appliedFiveHour === has5h) return;
         const known = appliedFiveHour !== null;
         appliedFiveHour = has5h;

@@ -17,7 +17,7 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
     page.on('pageerror', error => errors.push(error.message));
     const settings = {
       enabled: true, timeZone: 'Asia/Shanghai', prompt: '', maxRetries: 3, retryDelaySeconds: 300,
-      onlyWhenIdle: true, idleMinutes: 5, onlyWhenFresh: true, weeklyMinPercent: 0,
+      onlyWhenIdle: true, idleMinutes: 5, weeklyMinPercent: 0,
       triggers: [
         { id: 'daily-1', type: 'daily', enabled: true, times: ['09:00'], windows: [] },
         { id: 'reset-1', type: 'reset', enabled: true, times: [], windows: ['5h', 'weekly'] },
@@ -149,18 +149,12 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
 
     // A espera por ociosidade é configurável e desabilita o campo de minutos.
     await page.locator('#schedule-shared summary').click();
-    assert.equal(await page.locator('#schedule-shared [name=onlyWhenFresh]').isChecked(), true);
     const [idleRequest] = await Promise.all([
       nextPost(),
       page.locator('#schedule-shared [name=onlyWhenIdle]').uncheck(),
     ]);
     assert.equal(idleRequest.postDataJSON().onlyWhenIdle, false);
     assert.equal(await page.locator('#schedule-shared [name=idleMinutes]').isDisabled(), true);
-    const [freshRequest] = await Promise.all([
-      nextPost(),
-      page.locator('#schedule-shared [name=onlyWhenFresh]').uncheck(),
-    ]);
-    assert.equal(freshRequest.postDataJSON().onlyWhenFresh, false);
 
     // Piso da cota semanal também salva sozinho.
     const [weeklyRequest] = await Promise.all([
@@ -169,10 +163,9 @@ test('Chinese HUD shows the scheduled chats card, saves each change automaticall
     ]);
     assert.equal(weeklyRequest.postDataJSON().weeklyMinPercent, 25);
 
-    // Plano sem janela de 5h: os controles de 5h desaparecem.
+    // Plano sem janela de 5h: o checkbox de 5h desaparece do cartão.
     limits.fiveHour = false;
     await page.waitForTimeout(6500);
-    assert.equal(await page.locator('#schedule-fresh-row').isVisible(), false);
     assert.equal(await page.locator('.trigger-card input[data-window="5h"]').count(), 0);
 
     // Recolhido, o cartão continua consultando o agendamento: a contagem não
